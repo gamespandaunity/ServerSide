@@ -62,6 +62,7 @@ namespace GamesPanda.Tables
             {
                 mine.Connected = true;
                 mine.AwaySince = null;
+                mine.AwayHands = 0;
                 if (!string.IsNullOrEmpty(name)) mine.Name = name;
                 if (!mine.InHand && stack > 0) mine.Stack = stack;
                 return null;
