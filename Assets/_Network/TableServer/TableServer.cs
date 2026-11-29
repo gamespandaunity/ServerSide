@@ -176,12 +176,26 @@ public class TableServer : MonoBehaviour
     {
         readonly Dictionary<string, long> escrow = new Dictionary<string, long>();
         int round;
+        readonly Dictionary<string, string> guestOf = new Dictionary<string, string>();
+        const long LocalGuestStack = 400;
 
         public void VerifyTicket(string ticket, Action<string, int, long, string> done)
         {
             var p = (ticket ?? "").Split(':');
             if (p.Length != 4 || p[0] != "local" || !int.TryParse(p[2], out int seat) || !long.TryParse(p[3], out long stack))
-            { done(null, -1, 0, "local tickets look like local:user:seat:stack"); return; }
+            {
+                // A phone's own backend ticket on a local docker server (no match key, so it cannot be checked): a guest
+                // in the next seat with LocalGuestStack, so an app build can play hands against a local server.
+                if (string.IsNullOrEmpty(ticket)) { done(null, -1, 0, "no ticket"); return; }
+                if (!guestOf.TryGetValue(ticket, out string guest))
+                {
+                    guest = "guest" + (guestOf.Count + 1);
+                    guestOf[ticket] = guest;
+                    escrow[guest] = LocalGuestStack;
+                }
+                done(guest, int.Parse(guest.Substring(5)) - 1, escrow.TryGetValue(guest, out long g) ? g : LocalGuestStack, null);
+                return;
+            }
             if (!escrow.ContainsKey(p[1])) escrow[p[1]] = stack;
             done(p[1], seat, escrow[p[1]], null);
         }
