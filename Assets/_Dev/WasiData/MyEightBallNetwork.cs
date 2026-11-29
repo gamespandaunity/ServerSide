@@ -4181,6 +4181,17 @@ public class MyEightBallNetwork : NetworkBehaviour
 
         if (isGameOver) return;
 
+        // Local test 29 Nov: the away clock had already given the match to one player; the other reopened the app,
+        // rejoined, found the opponent gone and claimed the win - and was declared a SECOND winner. A match already
+        // decided by a disconnect keeps that result; the claimant is sent it again.
+        string decidedWinner = NetworkGameManager.Instance != null ? NetworkGameManager.Instance.ServerDisconnectWinnerId : null;
+        if (!string.IsNullOrEmpty(decidedWinner))
+        {
+            isGameOver = true;
+            MatchFlow.Log("8 Ball", $"win claim for {FlowWho(winnerId)} refused: the match was already decided ({FlowWho(decidedWinner)} won by disconnect)");
+            NetworkGameManager.Instance.ServerResendDecidedResult("8 Ball win claim after the match was decided");
+            return;
+        }
 
         isGameOver = true;
         gameWinnerId = PlayerId.Normalize(winnerId);

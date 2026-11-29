@@ -345,7 +345,15 @@ public class MirrorNetwork : NetworkManager
                     NetworkGameManager.Instance.RpcShowWaitingPanel(false);
                 }
 
-                if (numPlayers == 1)
+                // This server already decided the match (the away clock ran out): the returning player gets that result,
+                // whatever the API says yet (its answer can lag, or the report can still be retrying).
+                string decidedWinner = NetworkGameManager.Instance != null ? NetworkGameManager.Instance.ServerDisconnectWinnerId : null;
+                if (!string.IsNullOrEmpty(decidedWinner))
+                {
+                    Debug.Log($"[Reconnect] {reconnectingPlayerId} is back after the match was decided; winner {decidedWinner}.");
+                    NetworkGameManager.Instance.SetDisconnectWinner(decidedWinner, conn);
+                }
+                else if (numPlayers == 1)
                 {
                     ApiAndRoomManager._instance.GetChallengeStatus(ApiAndRoomManager._instance.winLoseChallengeId, success =>
                     {

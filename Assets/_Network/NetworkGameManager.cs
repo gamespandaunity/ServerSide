@@ -1263,11 +1263,14 @@ public class NetworkGameManager : NetworkBehaviour
         Debug.Log($"[NetworkGameManager] Player {winnerId} wins by disconnect (cause {cause})");
         if (_disconnectWinnerDeclared)
         {
-            // Already declared — just make sure the freshly-reconnected player gets it.
+            // Already declared — just make sure the freshly-reconnected player gets it, and keep re-sending it for a
+            // while: the re-fire below stops after 60 s, and a phone that comes back later is still loading the match
+            // scene when the first message lands.
             if (lateConn != null)
             {
                 ServerSendDisconnectWinCause(lateConn);
-                TargetDeclareDisconnectWinner(lateConn, winnerId);
+                TargetDeclareDisconnectWinner(lateConn, _disconnectWinnerId);
+                ServerResendDecidedResult("a player came back after the result");
             }
             return;
         }
@@ -1297,6 +1300,23 @@ public class NetworkGameManager : NetworkBehaviour
         }
         // Keep re-firing so a player who is still mid-reconnect (and missed the
         // first message) still receives it once their scene loads.
+        _checkGameStatusRoutine = StartCoroutine(CheckGameStatus());
+    }
+
+    /// <summary>
+    /// The match was already decided by a disconnect (the away clock ran out): send that result again, to everyone,
+    /// for another 60 s. Local test 29 Nov (8 Ball): the loser's app was reopened after the result, rejoined, found its
+    /// opponent gone and claimed the win itself - and the server declared a SECOND winner. Callers refuse the late
+    /// claim and call this instead.
+    /// </summary>
+    [Server]
+    public void ServerResendDecidedResult(string why)
+    {
+        if (!_disconnectWinnerDeclared || string.IsNullOrEmpty(_disconnectWinnerId)) return;
+        Debug.Log($"[Abandon][SERVER] {why}: re-sending the decided result (winner {_disconnectWinnerId}).");
+        ServerSendDisconnectWinCause();
+        RpcDeclareDisconnectWinner(_disconnectWinnerId);
+        if (_checkGameStatusRoutine != null) StopCoroutine(_checkGameStatusRoutine);
         _checkGameStatusRoutine = StartCoroutine(CheckGameStatus());
     }
 
