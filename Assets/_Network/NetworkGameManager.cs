@@ -1117,7 +1117,9 @@ public class NetworkGameManager : NetworkBehaviour
     private readonly List<string> _dropOrder = new List<string>();
 
     [Server]
-    public void ServerBeginAbandonWatch(string droppedPlayerId = null)
+    /// <param name="anyScene">The game asks for the watch outside its match scene (Cricket: a drop while the menu was
+    /// still loading, before team selection).</param>
+    public void ServerBeginAbandonWatch(string droppedPlayerId = null, bool anyScene = false)
     {
         // More than 2 players: each seat has its own drop timer (LudoNetworkManager), not this 2-player watch.
         if (MatchSeats.Active) return;
@@ -1128,7 +1130,7 @@ public class NetworkGameManager : NetworkBehaviour
         }
         if (_serverMatchSettled || _disconnectWinnerDeclared) return;
         if (!MirrorNetwork.hasJoinedGame) return;
-        if (!IsTwoPlayerMatchScene(SceneManager.GetActiveScene().name)) return;
+        if (!anyScene && !IsTwoPlayerMatchScene(SceneManager.GetActiveScene().name)) return;
 
         if (_abandonWatchRoutine != null) StopCoroutine(_abandonWatchRoutine);
         _abandonWatchRoutine = StartCoroutine(AbandonWatch());
@@ -1248,7 +1250,9 @@ public class NetworkGameManager : NetworkBehaviour
     [Server]
     private void ServerSendDisconnectWinCause(NetworkConnection target = null)
     {
-        if (!IsScopedScene()) return;
+        // A real cause outside the match scenes too: Cricket's pre-game abandon (MainMenu) showed "disconnected 5 times"
+        // for a single drop (local test 29 Nov).
+        if (!IsScopedScene() && _disconnectWinCause == DISCONNECT_WIN_GENERIC) return;
         if (target != null) TargetSetDisconnectWinCause(target, _disconnectWinCause);
         else RpcSetDisconnectWinCause(_disconnectWinCause);
     }

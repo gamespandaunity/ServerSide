@@ -267,6 +267,17 @@ public class CricketNetworkManager : NetworkBehaviour
                     ConstantsData_M.MpLog("[CricketNetworkManager][Start] Delay 3s done. Setting Reconnecting = true.");
                     Reconnecting = true;
                 });
+                // A player who dropped in the pre-game (toss, team select) and never came back: the pre-game timer
+                // moves on to Ground with one player, the abandon watch had skipped the drop (the server was still in
+                // MainMenu), and the remaining player waited at the crease for good (local test 29 Nov, TRN100074614).
+                this.Delay(5, () =>
+                {
+                    if (NetworkServer.active && NetworkServer.connections.Count < 2 && NetworkGameManager.Instance != null)
+                    {
+                        MatchFlow.Log("Cricket", "ground loaded with a player missing — abandon watch started");
+                        NetworkGameManager.Instance.ServerBeginAbandonWatch();
+                    }
+                });
             }
             else
             {
@@ -1455,8 +1466,18 @@ public class CricketNetworkManager : NetworkBehaviour
             + (gameStarted ? " disconnected" + (syncedCurrentInnings >= 0 ? $" ({FlowScoreSummary()})" : "") : $" disconnected before the match (panel {currentOpenPanel})"));
         // In-game disconnects are handled by the shared NetworkGameManager.ShouldPauseGame() system.
         if (gameStarted) return;
-        // Only act if we are past the initial waiting-for-opponent stage
-        if (currentOpenPanel <= PanelsInfo.WaitingForOpponent) return;
+        // Before team selection (the menu still loading) nothing moves the match on, and the remaining player sat on
+        // LOADING for good (local test 29 Nov, TRN100074619). Same rule as in the match: back within the abandon grace,
+        // or the player who stayed wins. (Alone and leaving: the watch finds nobody and settles nothing.)
+        if (currentOpenPanel <= PanelsInfo.WaitingForOpponent)
+        {
+            if (NetworkGameManager.Instance != null && NetworkServer.connections.Count > 0)
+            {
+                MatchFlow.Log("Cricket", "pre-game drop before team selection — abandon watch started");
+                NetworkGameManager.Instance.ServerBeginAbandonWatch(null, anyScene: true);
+            }
+            return;
+        }
 
         ConstantsData_M.MpLog($"[CricketNetworkManager][OnClientDisconnectedFromServer] Pre-game disconnect detected (panel={currentOpenPanel}). Starting 8s auto-progress timer.");
         if (_disconnectTimerCoroutine != null) StopCoroutine(_disconnectTimerCoroutine);
@@ -1530,9 +1551,21 @@ public class CricketNetworkManager : NetworkBehaviour
         ClaimedWinGuard.Accept(playerId, "Cricket", reaosn, () => ServerAnnounceVictory(playerId, reaosn));
     }
 
+    // The first winner announced for this match. A player who reconnects after the other left (the remaining
+    // player's waiting timer already gave the match away) is alone on the server and passes ClaimedWinGuard too;
+    // without this both phones showed YOU WIN (local test 29 Nov, TRN100074613). The late claim gets the real result.
+    string _announcedWinner;
+
     [Server]
     private void ServerAnnounceVictory(string playerId, string reaosn)
     {
+        if (!string.IsNullOrEmpty(_announcedWinner) && !PlayerId.Same(_announcedWinner, playerId))
+        {
+            ConstantsData_M.MpLog($"[CricketNetworkManager][CmdAnnounceVictory] claim by {playerId} ignored: the match already ended ({_announcedWinner}).");
+            if (_announcedWinner != "draw") RpcAnnounceVictory(_announcedWinner);
+            return;
+        }
+        _announcedWinner = playerId;
         ConstantsData_M.MpLog($"[CricketNetworkManager][CmdAnnounceVictory] CMD received. playerId = {playerId}, reason = '{reaosn}'.");
         MatchFlow.Log("Cricket", $"{FlowWho(playerId)} declared winner — {(string.IsNullOrEmpty(reaosn) ? "opponent disconnected" : reaosn)}");
         MatchFlow.SendResult(playerId, "opponent disconnected", FlowScoreSummary());
@@ -1887,6 +1920,7 @@ public class CricketNetworkManager : NetworkBehaviour
     {
         if (_resultReported || !NetworkServer.active || string.IsNullOrEmpty(winnerId)) return;
         _resultReported = true;
+        if (string.IsNullOrEmpty(_announcedWinner)) _announcedWinner = winnerId;   // a later disconnect claim cannot overturn it
         Debug.Log($"[Cricket][Result] Reporting {(winnerId == "draw" ? "a draw" : "winner " + winnerId)} ({why}).");
         if (winnerId == "draw")
             ApiAndRoomManager._instance.DrawChallenge(NetworkGameManager.Instance != null ? NetworkGameManager.Instance.transactionId : ApiAndRoomManager._instance.winLoseChallengeId);
