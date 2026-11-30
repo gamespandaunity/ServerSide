@@ -443,6 +443,45 @@ namespace BallPool.Mechanics
 
 
 
+        /// <summary>Server only (client report 30 Nov, 8 Ball E3: "when the opponent disconnects the balls freeze"): the
+        /// shooter's phone runs the shot and streams it; the server only replays. When those frames stop, the server
+        /// takes the newest frame's positions and velocities and runs the rest of the shot with its own physics.</summary>
+        public static bool ServerSimTakeover;
+
+        public bool TakeOverPlaybackWithPhysics(out float resumeTime)
+        {
+            resumeTime = 0f;
+            if (!NetworkServer.active || !playbackActive || !IsInMove
+                || BallPoolGameManager.instance == null || BallPoolGameManager.instance.balls == null)
+                return false;
+            int moving = 0;
+            foreach (Ball b in BallPoolGameManager.instance.balls)
+            {
+                if (b == null || b.listener == null || b.listener.body == null) continue;
+                bool haveKey = b.TryGetLastPlaybackKey(out float t, out Vector3 p, out Vector3 v, out Vector3 w);
+                b.EndPlayback();
+                if (!haveKey || b.inPocket || b.listener.body.isKinematic) continue;
+                resumeTime = Mathf.Max(resumeTime, t);
+                b.position = p;
+                b.listener.body.linearVelocity = v;
+                b.listener.body.angularVelocity = w;
+                b.listener.body.WakeUp();
+                if (v.sqrMagnitude > 0.0001f) moving++;
+            }
+            playbackActive = false;
+            ServerSimTakeover = true;
+            // The frames sent from here carry the shot clock: continue it from the newest frame, not from now.
+            if (resumeTime > 0f) shotDuration = resumeTime;
+            Debug.Log($"[8Ball][ServerTakeover] Server runs the shot's physics from t={resumeTime:F2}s ({moving} balls moving).");
+            return true;
+        }
+
+        /// <summary>True when every ball on the cloth has stopped (the server's own physics after a takeover).</summary>
+        public bool ServerSimSettled()
+        {
+            return IsSleeping(false);
+        }
+
         public void StopPlaybackForReconcile()
         {
             if (BallPoolGameManager.instance != null && BallPoolGameManager.instance.balls != null)

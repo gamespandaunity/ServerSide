@@ -376,6 +376,17 @@ namespace BallPool.Mechanics
 
 
         private readonly List<MechanicalState> playbackKeys = new List<MechanicalState>();
+
+        /// <summary>Server (client report 30 Nov, 8 Ball E3): the newest replay frame from the shooter - where the server
+        /// continues the shot with its own physics when the shooter's frames stop. False when there is none.</summary>
+        public bool TryGetLastPlaybackKey(out float time, out Vector3 keyPosition, out Vector3 velocity, out Vector3 angularVelocity)
+        {
+            time = 0f; keyPosition = Vector3.zero; velocity = Vector3.zero; angularVelocity = Vector3.zero;
+            if (playbackSuppressedUntilNextBegin || playbackPocketed || playbackKeys.Count == 0) return false;
+            MechanicalState k = playbackKeys[playbackKeys.Count - 1];
+            time = k.time; keyPosition = k.position; velocity = k.velocity; angularVelocity = k.angularVelocity;
+            return true;
+        }
         private readonly List<bool> playbackEventFired = new List<bool>();
         private bool playbackPocketed;
         private bool playbackSuppressedUntilNextBegin;

@@ -350,7 +350,13 @@ public class HorseMirrorGameManager : NetworkBehaviour
                              $"{(networkManager != null ? networkManager.currentPlayerCount : -1)}.");
             return;
         }
+        if (networkManager.ServerHoldWhileOpponentLoads("Horse Riding", () => ServerAwardRemainingHorse(sender))) return;
+        ServerAwardRemainingHorse(sender);
+    }
 
+    [Server]
+    private void ServerAwardRemainingHorse(NetworkConnectionToClient sender)
+    {
         HorseAnimationSync[] horses = FindObjectsOfType<HorseAnimationSync>();
         for (int i = 0; i < horses.Length; i++)
         {

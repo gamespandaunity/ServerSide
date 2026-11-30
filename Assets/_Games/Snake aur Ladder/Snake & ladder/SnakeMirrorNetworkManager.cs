@@ -869,6 +869,7 @@ namespace Snake_Ladder
                 && away == currentTurnPlayerNumber)
                 currentTimer = timerDuration;
             turnTimerHeldFor = null;
+            nextTimerSyncAt = 0f;   // the phones get the clock as it runs now, not at the next 0.2 s sample
             MatchFlow.Log("Snake & Ladder", $"turn clock runs again ({currentTimer:0.0} s left for {FlowWho(currentTurnPlayerNumber)})");
         }
 
@@ -1291,6 +1292,7 @@ namespace Snake_Ladder
             {
                 // Spawn player object
                 GameObject playerObject = Instantiate(playerPrefab);
+                SmoothTokenSync(playerObject);
 
                 // Assign to the client
                 NetworkServer.Spawn(playerObject);
@@ -1388,6 +1390,12 @@ namespace Snake_Ladder
             StartGame?.Invoke();
 
             inGame = true;
+
+            // Reconnect test 30 Nov: the two phones of one match showed different boards (snakes and ladders in different
+            // places). The board is sent once, at the start; a phone still loading then kept its default board. Send it
+            // again once both are in the game (an Rpc a phone already applied changes nothing).
+            yield return new WaitForSeconds(1.5f);
+            if (currentEnvironmentIndex >= 0) RpcSetEnvironment(currentEnvironmentIndex);
         }
         // ========== CLIENT RPC - ALL CLIENTS ==========
         [ClientRpc]
@@ -1643,6 +1651,18 @@ namespace Snake_Ladder
             return string.Join(", ", names);
         }
 
+        // Client 30 Nov ("bead is moving with jerking"): the token prefabs send their NetworkTransform every 0.1 s, but the
+        // phones size their interpolation buffer from the client send rate (30 a second). Each 0.1 s gap ran the buffer
+        // dry, so the token stopped and then jumped to the next sample: a stutter on every square of a move. The tokens
+        // now go out at the phones' rate. onlySyncOnChange stays on, so an idle token still sends nothing.
+        const float TokenSyncInterval = 1f / 30f;
+
+        static void SmoothTokenSync(GameObject token)
+        {
+            foreach (NetworkTransformBase nt in token.GetComponentsInChildren<NetworkTransformBase>(true))
+                nt.syncInterval = TokenSyncInterval;
+        }
+
         [Server]
         void ServerSpawnSeatToken(int seat, string playerID)
         {
@@ -1650,6 +1670,7 @@ namespace Snake_Ladder
             GameObject prefab = seat % 2 == 0 ? player1NetworkPrefab : player2NetworkPrefab;
             if (prefab == null) { Debug.LogError($"[Seats] Token prefab missing for seat {seat}."); return; }
             GameObject token = Instantiate(prefab);
+            SmoothTokenSync(token);
             NetworkServer.Spawn(token);
             token.GetComponent<SnakePlayerRef>().playerID = playerID;
             seatTokens[seat] = token;

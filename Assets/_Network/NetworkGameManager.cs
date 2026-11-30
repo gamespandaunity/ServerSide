@@ -1099,9 +1099,52 @@ public class NetworkGameManager : NetworkBehaviour
     // counts from 30), so the countdown they see is the countdown that decides the match. A shorter
     // grace ended the match while the panel still read 27 and gave a genuine reconnect no chance:
     // Mirror's own transport timeout has to elapse before this even starts.
-    public const float ABANDON_GRACE_SECONDS = 30f;
+    public const float ABANDON_GRACE_SECONDS = AwayClock.GraceSeconds;   // 45 s since the reconnect test of 30 Nov
 
     private Coroutine _abandonWatchRoutine;
+
+    // Reconnect test 30 Nov (Car, twice; Highway): a 2-core phone needed 37-100 s to load the race. The other phone's
+    // 30 s waiting panel ran out, it asked for the result, and the server gave it the win because only its car
+    // existed - while the slow phone's connection was open the whole time. A result asked for while the opponent's
+    // connection is still open waits (loading or reconnecting); a drop starts the usual abandon watch instead.
+    public const float LOADING_GRACE_SECONDS = 120f;
+    private Coroutine _loadingWatchRoutine;
+
+    /// <summary>True when the asker's opponent still has an open connection (loading the scene or reconnecting): the
+    /// result is held, and <paramref name="award"/> runs only if they still have no player after
+    /// <see cref="LOADING_GRACE_SECONDS"/>.</summary>
+    [Server]
+    public bool ServerHoldWhileOpponentLoads(string game, System.Action award)
+    {
+        if (NetworkServer.connections.Count < 2) return false;
+        if (_loadingWatchRoutine == null)
+        {
+            MatchFlow.Log(game, $"result asked for, but the opponent's connection is still open (loading or reconnecting) - waiting up to {LOADING_GRACE_SECONDS:0} s");
+            _loadingWatchRoutine = StartCoroutine(LoadingWatch(game, award));
+        }
+        return true;
+    }
+
+    private IEnumerator LoadingWatch(string game, System.Action award)
+    {
+        float until = Time.realtimeSinceStartup + LOADING_GRACE_SECONDS;
+        while (Time.realtimeSinceStartup < until)
+        {
+            if (_serverMatchSettled || _disconnectWinnerDeclared) { _loadingWatchRoutine = null; yield break; }
+            if (currentPlayerCount >= 2)
+            {
+                MatchFlow.Log(game, "the opponent arrived - the match goes on");
+                _loadingWatchRoutine = null;
+                yield break;
+            }
+            // Their connection dropped: the disconnect path's abandon watch decides from here.
+            if (NetworkServer.connections.Count < 2) { _loadingWatchRoutine = null; yield break; }
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+        _loadingWatchRoutine = null;
+        MatchFlow.Log(game, $"the opponent still had no player after {LOADING_GRACE_SECONDS:0} s - deciding the result");
+        award?.Invoke();
+    }
 
     /// <summary>Set when a player announced a deliberate Leave, so the abandon watch can report the
     /// real reason instead of a lost connection.</summary>
@@ -1169,7 +1212,7 @@ public class NetworkGameManager : NetworkBehaviour
     {
         // The away clock started when the player went silent, usually 15 s before the transport dropped them: wait for
         // the same seconds the waiting phone is counting down, not another 30 from the drop.
-        float until = Time.realtimeSinceStartup + (AwayClock.Running ? AwayClock.SecondsLeft : ABANDON_GRACE_SECONDS);
+        float until = Time.realtimeSinceStartup + (AwayClock.Running && AwayClock.SecondsLeft > 0f ? AwayClock.SecondsLeft : ABANDON_GRACE_SECONDS);
         while (Time.realtimeSinceStartup < until) yield return new WaitForSecondsRealtime(0.25f);
         // A phone that is reconnecting is reloading the game scene before its player is added: give it a little longer.
         float hold = until + AwayClock.ReconnectHoldSeconds;

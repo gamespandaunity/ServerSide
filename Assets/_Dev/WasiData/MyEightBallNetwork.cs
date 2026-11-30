@@ -152,6 +152,13 @@ public class MyEightBallNetwork : NetworkBehaviour
     // A frame gap is diagnostic only while the shooter is connected. Unreliable stream silence
     // does not prove the shot ended; the reliable final board must arrive before scoring it.
     private const float ShooterFrameStarvationSeconds = 1.0f;
+    // Client report 30 Nov (8 Ball E3): frames missing this long (or the shooter gone) -> the server finishes the shot.
+    private const float ServerTakeoverAfterSeconds = 1.5f;
+    private const float ServerSimFrameInterval = 0.025f;
+    private const float ServerSimMaxSeconds = 12f;
+    private const float ServerSimSettledSpeed = 0.2f;
+    private int serverTakeoverShotSequence = -1;
+    private bool ServerTookOverActiveShot => serverTakeoverShotSequence > 0 && serverTakeoverShotSequence == activeShotSequence;
     public int ActiveShotSequence => latestStartedShotSequence > activeShotSequence ? latestStartedShotSequence : activeShotSequence;
     public string ActiveShotPlayerId => activeShotPlayerId;
 
@@ -1392,7 +1399,8 @@ public class MyEightBallNetwork : NetworkBehaviour
             // the shot is well past its start window (age grace); otherwise DEFER to the server's
             // own shot-end / watchdog. A disconnected shooter or a past-max-time shot still count.
             bool physicsLikelyStalled = !IsPoolPhysicsMoving() && shotAge > 4.0f;
-            bool stuck = !IsPlayerConnected(activeShotPlayerId)
+            // A shot the server is playing out itself (8 Ball E3) is not stuck while its physics runs.
+            bool stuck = (!IsPlayerConnected(activeShotPlayerId) && !ServerTookOverActiveShot)
                 || physicsLikelyStalled
                 || shotAge > staleGrace
                 || physicsShotDuration > staleGrace;
@@ -2125,6 +2133,13 @@ public class MyEightBallNetwork : NetworkBehaviour
             bool shooterFramesStarved = lastShotFrameRealtime > 0f
                 && Time.realtimeSinceStartup - lastShotFrameRealtime >= ShooterFrameStarvationSeconds;
 
+            // Client report 30 Nov (8 Ball E3: "when the opponent disconnects the balls freeze on this side"): the shot
+            // used to wait for the silent shooter, or freeze on their last frame. The server now plays it out itself.
+            bool takeoverDue = lastShotFrameRealtime > 0f && (!shooterConnected
+                || Time.realtimeSinceStartup - lastShotFrameRealtime >= ServerTakeoverAfterSeconds);
+            if (takeoverDue && ServerTryTakeOverShot(shotSeq, shooterConnected ? "shooter's frames stopped" : "shooter disconnected"))
+                yield break;
+
             if (shooterConnected)
             {
                 if (shooterFramesStarved && !reportedFrameGap)
@@ -2138,6 +2153,72 @@ public class MyEightBallNetwork : NetworkBehaviour
             ServerForceCompleteStuckShot(cause);
             yield break;
         }
+    }
+
+    [Server]
+    private bool ServerTryTakeOverShot(int shotSeq, string why)
+    {
+        var physics = poolMessenger != null && poolMessenger.shotController != null ? poolMessenger.shotController.cuePhysicsManager : null;
+        if (physics == null || !physics.TakeOverPlaybackWithPhysics(out float resumeTime))
+            return false;
+        serverTakeoverShotSequence = shotSeq;
+        Debug.LogWarning($"[8Ball][ServerTakeover] Shot {shotSeq} by {activeShotPlayerId}: {why} - the server finishes the shot from t={resumeTime:F2}s.");
+        MatchFlow.Log("8 Ball", $"{MatchFlow.Who(activeShotPlayerId)}'s shot: {why} - the server finished the shot");
+        StartCoroutine(ServerRunTakenOverShot(shotSeq));
+        return true;
+    }
+
+    [Server]
+    private System.Collections.IEnumerator ServerRunTakenOverShot(int shotSeq)
+    {
+        var physics = poolMessenger.shotController.cuePhysicsManager;
+        float started = Time.realtimeSinceStartup, nextFrame = 0f, settledSince = -1f;
+        float nextLog = 0f;
+        int framesSent = 0;
+        while (true)
+        {
+            yield return new WaitForFixedUpdate();
+            if (activeShotSequence != shotSeq || shotStopConsumed || string.IsNullOrEmpty(activeShotPlayerId))
+                break;
+            if (Time.realtimeSinceStartup >= nextFrame)
+            {
+                nextFrame = Time.realtimeSinceStartup + ServerSimFrameInterval;
+                BroadcastServerSimFrameToWatchers(physics.shotDuration);
+                framesSent++;
+            }
+            if (Time.realtimeSinceStartup >= nextLog)
+            {
+                nextLog = Time.realtimeSinceStartup + 1f;
+                float fastest = 0f;
+                foreach (var b in poolMessenger.gameManager.allBalls)
+                    if (b != null && b.listener != null && b.listener.body != null && !b.inPocket)
+                        fastest = Mathf.Max(fastest, b.listener.body.linearVelocity.magnitude);
+                Debug.Log($"[8Ball][ServerTakeover] t={physics.shotDuration:F2}s, frames sent {framesSent}, fastest ball {fastest:F2}, inMove={physics.IsInMove}");
+            }
+            // The physics' own sleep test (0.1) never passed here: a ball kept creeping at ~0.1 for 10 s (local docker
+            // 30 Nov). A table where nothing moves faster than 0.2 for half a second is settled.
+            float fastestNow = 0f;
+            foreach (var b in poolMessenger.gameManager.allBalls)
+                if (b != null && b.listener != null && b.listener.body != null && !b.inPocket && !b.listener.body.isKinematic)
+                    fastestNow = Mathf.Max(fastestNow, b.listener.body.linearVelocity.magnitude);
+            if (fastestNow < ServerSimSettledSpeed)
+            {
+                if (settledSince < 0f) settledSince = Time.realtimeSinceStartup;
+                else if (Time.realtimeSinceStartup - settledSince >= 0.5f)
+                {
+                    BroadcastServerSimFrameToWatchers(physics.shotDuration);
+                    ServerForceCompleteStuckShot("server finished the shot after the shooter's frames stopped");
+                    break;
+                }
+            }
+            else settledSince = -1f;
+            if (Time.realtimeSinceStartup - started > ServerSimMaxSeconds)
+            {
+                ServerForceCompleteStuckShot("server-run shot hit its time limit");
+                break;
+            }
+        }
+        BallPool.Mechanics.PhysicsHandeler.ServerSimTakeover = false;
     }
 
     [Server]
@@ -2665,6 +2746,11 @@ public class MyEightBallNetwork : NetworkBehaviour
             return;
         }
         if (shotSequence > 0 && shotSequence != activeShotSequence)
+        {
+            return;
+        }
+        // The server is finishing this shot itself (the shooter's frames had stopped): a late frame would fight it.
+        if (ServerTookOverActiveShot)
         {
             return;
         }
@@ -3199,6 +3285,11 @@ public class MyEightBallNetwork : NetworkBehaviour
         }
         if (poolMessenger == null)
             return;
+        if (ServerTookOverActiveShot)
+        {
+            Debug.LogWarning($"[8Ball][ServerTakeover] Ignored final board from {senderPlayerId} for shot {activeShotSequence}: the server finished this shot after the shooter's frames stopped.");
+            return;
+        }
         if (shotStopConsumed)
         {
             // Repair the board if the reliable final frame lands after a disconnect/hard timeout.
@@ -3796,6 +3887,8 @@ public class MyEightBallNetwork : NetworkBehaviour
         activeShotStartedAtRealtime = Time.realtimeSinceStartup;
         lastShotFrameRealtime = 0f; // reset per shot; set when the first shooter frame arrives
         lastShooterFrameTime = 0f;
+        serverTakeoverShotSequence = -1;
+        BallPool.Mechanics.PhysicsHandeler.ServerSimTakeover = false;
         ServerSetControlState(EightBallShotPhase.Simulating, false);
         StartCoroutine(ServerAutonomousShotEndWatchdog(activeShotSequence));
         StartCoroutine(ServerStreamToWatcherOnShooterDisconnect(activeShotSequence));

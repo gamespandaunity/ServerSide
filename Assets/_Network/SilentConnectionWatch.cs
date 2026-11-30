@@ -73,6 +73,11 @@ public class SilentConnectionWatch : MonoBehaviour
                 if (silent.Count == 0 && NetworkServer.connections.Count >= 2) AwayClock.Back("network back");
             }
         }
+        // Both players here and nobody silent: no away clock may keep running (Ludo, 30 Nov: one left over from a
+        // reconnect turned the next drop into an instant loss).
+        if (AwayClock.Running && silent.Count == 0 && NetworkGameManager.Instance != null
+            && NetworkGameManager.Instance.currentPlayerCount >= 2 && NetworkServer.connections.Count >= 2)
+            AwayClock.Back("both players connected");
         // Connections that left meanwhile (the transport dropped them: the usual disconnect path takes over).
         gone.Clear();
         foreach (int id in silent) if (!NetworkServer.connections.ContainsKey(id)) gone.Add(id);

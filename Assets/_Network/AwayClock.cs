@@ -21,7 +21,9 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public static class AwayClock
 {
-    public const float GraceSeconds = 30f;
+    // Reconnect test 30 Nov: an app killed and opened again needs 27-32 s (cold start + MatchResume) and came back with
+    // 0-4 s of a 30 s grace left; Snooker lost by 1.3 s. 45 s leaves room for a slower phone.
+    public const float GraceSeconds = 45f;
     public const float ReconnectHoldSeconds = 15f;
 
     static string awayId;
@@ -52,6 +54,15 @@ public static class AwayClock
     public static void Away(string playerId, string why)
     {
         if (!Applies() || string.IsNullOrEmpty(playerId)) return;
+        // Reconnect test 30 Nov (Ludo): a clock left running after its player came back (its deadline long gone) made the
+        // next drop an instant loss - no waiting panel, opponent declared winner 20 s after the cut. A clock whose time
+        // is up and whose match was not settled is stale: start a fresh one.
+        if (Running && SecondsLeft <= 0f)
+        {
+            MatchFlow.Log($"{MatchFlow.Who(awayId)}'s away clock was left running after it ran out - starting a fresh one");
+            awayId = null;
+            reconnecting = false;
+        }
         if (Running)
         {
             if (awayId != playerId) MatchFlow.Log($"{MatchFlow.Who(playerId)} is away too ({why}) while {MatchFlow.Who(awayId)}'s clock runs");
