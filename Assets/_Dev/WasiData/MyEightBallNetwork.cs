@@ -167,6 +167,9 @@ public class MyEightBallNetwork : NetworkBehaviour
 
 
     private bool shotStopConsumed = true;
+    // QA 1 Dec: the shooter of a shot the SERVER ended (watchdog / reconnect / scratch watchdog). Only that player's
+    // late final board may still repair the table; a stop consumed normally takes no second board.
+    private string forcedStopShooterId = "";
 
 
 
@@ -2035,6 +2038,7 @@ public class MyEightBallNetwork : NetworkBehaviour
 
         if (shotStopConsumed || activeShotPlayerId != scratchPlayerId || currentTurnId != scratchPlayerId)
             yield break;
+        forcedStopShooterId = scratchPlayerId;
 
 
 
@@ -2264,6 +2268,7 @@ public class MyEightBallNetwork : NetworkBehaviour
             return false;
         string shooterId = activeShotPlayerId;
         shotStopConsumed = true;
+        forcedStopShooterId = shooterId;
         activeShotImpulse = string.Empty;
         activeShotBallPositions = new Vector3[0];
         ServerFreezeAuthoritativeBoard(reason);
@@ -3294,9 +3299,15 @@ public class MyEightBallNetwork : NetworkBehaviour
         {
             // Repair the board if the reliable final frame lands after a disconnect/hard timeout.
             // Keep completion idempotent: a late board must not score the same shot twice.
-            if ((sender == null || IsAuthorizedShotSender(senderPlayerId))
+            // QA 1 Dec ("after the miss the balls change position"): the final board of a shot the server REJECTED
+            // (it rolled on the shooter's phone only) carried the last shot's sequence and was applied here and
+            // pushed to both phones. Only the shooter of a server-ended shot may repair it, once.
+            bool lateRepairAllowed = !string.IsNullOrEmpty(forcedStopShooterId)
+                && (sender == null || senderPlayerId == forcedStopShooterId);
+            if (lateRepairAllowed && (sender == null || IsAuthorizedShotSender(senderPlayerId))
                 && TryApplyReliableFinalShotFrame(shotSequence, time, ballIds, positions, velocities, pocketIds))
             {
+                forcedStopShooterId = "";
                 Debug.LogWarning($"[8Ball][NetworkReplay] Final board from player {senderPlayerId} landed AFTER shot {activeShotSequence} was force-completed; applied late so every pocket flag is authoritative again.");
                 RpcSyncBallsAfterShot(CaptureAuthoritativeBoardPositions(), activeShotSequence);
             }
@@ -3884,6 +3895,7 @@ public class MyEightBallNetwork : NetworkBehaviour
         // opponent's bar stuck and then near-empty when the shooter potted and kept the turn.
         lastTurnPlayTime = 0f;
         shotStopConsumed = false;
+        forcedStopShooterId = "";
         activeShotStartedAtRealtime = Time.realtimeSinceStartup;
         lastShotFrameRealtime = 0f; // reset per shot; set when the first shooter frame arrives
         lastShooterFrameTime = 0f;

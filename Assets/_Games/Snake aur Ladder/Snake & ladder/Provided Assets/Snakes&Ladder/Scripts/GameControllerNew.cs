@@ -1149,23 +1149,30 @@ namespace Snake_Ladder
         // board is seen from above) and a short beat between squares. The server still waits for OnComplete before it
         // passes the turn (SwitchTurn), so a move always ends before the next turn starts; it is just a little longer
         // (0.3 s a square instead of 0.2 s: a 6 is 1.8 s). Same code in GamesPandaUnity.
-        const float MinHopSeconds = 0.26f, HopBeatSeconds = 0.04f, HopGrow = 1.2f;
+        // QA 1 Dec ("the bead moves with jerks"): each square was its own InOutSine step with a 0.04 s beat, so the token
+        // stopped dead on every square; seen through the NetworkTransform's 30 Hz samples that read as a stutter. Now one
+        // tween over the whole walk: steady speed from square to square (eased only at the start and the end), with the
+        // hop as a scale pulse that peaks between squares and is back to rest on each one. Same code in both projects.
+        const float MinHopSeconds = 0.26f, HopGrow = 1.2f;
 
-        /// <summary>Walks <paramref name="token"/> over <paramref name="squares"/>, one eased hop per square.</summary>
+        /// <summary>Walks <paramref name="token"/> over <paramref name="squares"/> in one smooth glide, a hop per square.</summary>
         public Sequence HopAlong(Transform token, List<Vector3> squares)
         {
             token.DOKill();
             float step = Mathf.Max(DurationToNextNode, MinHopSeconds);
             Vector3 baseScale = token.localScale;
+            Vector3 start = token.position;
+            int squareCount = squares.Count;
             Sequence walk = DOTween.Sequence().SetTarget(token);
-            float at = 0f;
-            foreach (Vector3 square in squares)
+            if (squareCount == 0) return walk;
+            walk.Append(DOTween.To(() => 0f, u =>
             {
-                walk.Insert(at, token.DOMove(square, step).SetEase(Ease.InOutSine));
-                walk.Insert(at, token.DOScale(baseScale * HopGrow, step * 0.45f).SetEase(Ease.OutQuad));
-                walk.Insert(at + step * 0.45f, token.DOScale(baseScale, step * 0.55f).SetEase(Ease.InQuad));
-                at += step + HopBeatSeconds;
-            }
+                int i = Mathf.Clamp(Mathf.FloorToInt(u), 0, squareCount - 1);
+                float f = Mathf.Clamp01(u - i);
+                Vector3 from = i == 0 ? start : squares[i - 1];
+                token.position = Vector3.LerpUnclamped(from, squares[i], f);
+                token.localScale = baseScale * (1f + (HopGrow - 1f) * Mathf.Sin(Mathf.PI * f));
+            }, (float)squareCount, squareCount * step).SetEase(Ease.InOutSine).SetTarget(token));
             return walk;
         }
 

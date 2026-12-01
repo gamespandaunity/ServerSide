@@ -1099,7 +1099,7 @@ public class NetworkGameManager : NetworkBehaviour
     // counts from 30), so the countdown they see is the countdown that decides the match. A shorter
     // grace ended the match while the panel still read 27 and gave a genuine reconnect no chance:
     // Mirror's own transport timeout has to elapse before this even starts.
-    public const float ABANDON_GRACE_SECONDS = AwayClock.GraceSeconds;   // 45 s since the reconnect test of 30 Nov
+    public const float ABANDON_GRACE_SECONDS = AwayClock.GraceSeconds;   // 30 s (QA 1 Dec), plus the reconnect hold
 
     private Coroutine _abandonWatchRoutine;
 

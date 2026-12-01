@@ -21,10 +21,11 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public static class AwayClock
 {
-    // Reconnect test 30 Nov: an app killed and opened again needs 27-32 s (cold start + MatchResume) and came back with
-    // 0-4 s of a 30 s grace left; Snooker lost by 1.3 s. 45 s leaves room for a slower phone.
-    public const float GraceSeconds = 45f;
-    public const float ReconnectHoldSeconds = 15f;
+    // QA 1 Dec: the waiting panel must count 30 s, not 45 (Snooker, 8 Ball, 12 Beads, Snake). A killed and reopened app
+    // needs 27-32 s (reconnect test 30 Nov): its connection is up before its player is added, and the result waits
+    // ReconnectHoldSeconds more for a connection that is still loading the game, so a slow phone keeps its match.
+    public const float GraceSeconds = 30f;
+    public const float ReconnectHoldSeconds = 20f;
 
     static string awayId;
     static float deadline;

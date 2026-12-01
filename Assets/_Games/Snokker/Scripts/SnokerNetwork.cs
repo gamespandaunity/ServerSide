@@ -433,7 +433,7 @@ public class SnokerNetwork : NetworkBehaviour
     {
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);
-        turnDuration = 30;
+        turnDuration = 20;   // QA 1 Dec: 20 s turns (the phones' SnokerNetwork.TurnSeconds)
         StickManager.instance.isTimerRunning = true;
         TimerCorotine = StartCoroutine(TurnTimer());
     }
@@ -485,7 +485,7 @@ public class SnokerNetwork : NetworkBehaviour
     }
     private void Update()
     {
-        float fillAmount = 1f - (StickManager.instance.turnTimer / 30f);   // the turn is 30 s (StartTurnTimer)
+        float fillAmount = 1f - (StickManager.instance.turnTimer / 20f);   // the turn is 20 s (StartTurnTimer)
         fillAmount = Mathf.Clamp01(fillAmount);
         if (_mainScript.playerOneTimer.gameObject.activeInHierarchy)
         {

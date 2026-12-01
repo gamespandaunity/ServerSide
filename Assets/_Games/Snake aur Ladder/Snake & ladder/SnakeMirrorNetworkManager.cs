@@ -1196,6 +1196,16 @@ namespace Snake_Ladder
             // ✅ Spawn network player object for this client
             SpawnNetworkPlayerForClient(sender, playerID);
 
+            // QA 1 Dec: a player whose first request comes after the game started (it started without them) gets the
+            // board and the turn now; the start-time Rpcs went out before this phone was in.
+            if (hasGameStarted && currentEnvironmentIndex >= 0)
+            {
+                MatchFlow.Log("Snake & Ladder", $"{MatchFlow.Who(playerID)} joined after the start - sending board {currentEnvironmentIndex} and the turn");
+                TargetSyncEnvironment(sender, currentEnvironmentIndex);
+                if (gameInProgress && currentTurnPlayerNumber >= 0)
+                    TargetSyncTurnState(sender, currentTurnPlayerNumber, currentTimer, isTimerRunning && !IsTurnTimerPaused());
+            }
+
 
             CheckAllPlayersReadyAndStartGame();
 
@@ -1328,6 +1338,38 @@ namespace Snake_Ladder
                 Debug.Log($"[Seats] Waiting for every seat ({SpawnedSeatTokens()}/{seatCount} tokens).");
                 return;
             }
+            // QA 1 Dec (local test): a 2-player game started on the FIRST player's request. The second phone, still
+            // loading, missed the board (it showed different snakes and ladders) and lost its first turn to the clock.
+            // Wait for both tokens, up to BothPlayersWaitSeconds; after that start anyway (the away clock handles a
+            // player who never comes).
+            if (!IsMultiSeatTable && !hasGameStarted && !(networkPlayer1 && networkPlayer2))
+            {
+                if (waitForSecondPlayerRoutine == null)
+                {
+                    MatchFlow.Log("Snake & Ladder", $"waiting up to {BothPlayersWaitSeconds:0} s for the second player before starting");
+                    waitForSecondPlayerRoutine = StartCoroutine(StartWhenBothPlayersOrTimeout());
+                }
+                return;
+            }
+            StartGameNow();
+        }
+
+        const float BothPlayersWaitSeconds = 15f;
+        Coroutine waitForSecondPlayerRoutine;
+
+        System.Collections.IEnumerator StartWhenBothPlayersOrTimeout()
+        {
+            float until = Time.realtimeSinceStartup + BothPlayersWaitSeconds;
+            while (!(networkPlayer1 && networkPlayer2) && Time.realtimeSinceStartup < until)
+                yield return new WaitForSecondsRealtime(0.2f);
+            waitForSecondPlayerRoutine = null;
+            if (!(networkPlayer1 && networkPlayer2))
+                MatchFlow.Log("Snake & Ladder", $"second player not in after {BothPlayersWaitSeconds:0} s - starting anyway");
+            StartGameNow();
+        }
+
+        void StartGameNow()
+        {
             if (!hasGameStarted)
             {
                 Debug.Log("🎬 [Server] Both players connected! Starting game...");
