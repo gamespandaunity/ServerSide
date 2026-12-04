@@ -203,7 +203,9 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
     public static bool ServerAuthority => instance != null && instance.serverAuthority;
 
-    const float TurnSeconds = 24f;          // the phone's own turn bar is 20 s; the server waits a little longer
+    // The phone's own turn bar is 10 s (LudoGame.GameManager.playerTime; owner, 4 Dec 3:33 PM: turn times halved, the same
+    // against the computer and online); the server waits a little longer. It was 24 (bar 20).
+    const float TurnSeconds = 12f;
     const float AfterDiceSeconds = 1.6f;    // dice animation (0.6 s) + the 1 s the phone waits before passing
     const float MoveSecondsPerSquare = 0.13f;   // LudoPawnController.singlePathSpeed
 

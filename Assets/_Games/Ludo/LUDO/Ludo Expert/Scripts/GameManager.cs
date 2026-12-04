@@ -35,7 +35,7 @@ namespace LudoGame
         public int currentPlayersCount = 0;
         public bool offlineMode = false;
         public int myPlayerIndex = 0;
-        public float playerTime = 20.0f; // player time in seconds
+        public float playerTime = 10.0f; // seconds a turn, online and against the computer (owner, 4 Dec 3:33 PM: halved; it was 20)
         public bool readyToAnimateCoins = false;
         public bool showTargetLines = false;
         public bool callPocketBlack = false;

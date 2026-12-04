@@ -28,7 +28,10 @@ namespace Snake_Ladder
         [SyncVar]
         private bool isTimerRunning = false;
 
-        private float timerDuration = 10f;
+        /// <summary>Seconds a player has to roll, online and against the computer (GameControllerNew.Awake takes it).
+        /// Owner, 4 Dec 3:33 PM (Raza's list, 2 Dec: turn times halved): 5 s. It was 10.</summary>
+        public const float TurnSeconds = 5f;
+        private float timerDuration = TurnSeconds;
         // Events
         public event System.Action Connected;
         public event System.Action OnRoomJoined;

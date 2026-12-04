@@ -53,6 +53,8 @@ public class GameManager : MonoBehaviour
         set { shadowToggle = value; }
     }
     public static GameManager instance;
+    /// <summary>Seconds a player has for a shot, online and against the computer (Start sets the clocks to it).</summary>
+    public const float ShotSeconds = 10f;
     public Image opponentImage;
     public Sprite AISprite;
 
@@ -95,6 +97,11 @@ public class GameManager : MonoBehaviour
     {
         bool isNetworkSession = PlayerPrefs.GetInt("EightballMultiplayer") == 1
             || NetworkClient.active || NetworkServer.active;
+        // 10 s a shot, online and against the computer (owner, 4 Dec 3:33 PM: turn times halved, the same in both).
+        // It was the scene's 20. Awake already copied the scene value, so set both.
+        timeManager.maxPlayTime = ShotSeconds;
+        if (poolGameManager != null)
+            poolGameManager.maxPlayTime = ShotSeconds;
         if (isNetworkSession)
         {
             BallPoolGameLogic.playMode = BallPool.PlayMode.OnLine;
