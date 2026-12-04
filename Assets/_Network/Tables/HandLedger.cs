@@ -22,6 +22,12 @@ namespace GamesPanda.Tables
             public bool Folded;
             public long Stack => StackBefore - Contributed;
             public bool AllIn => !Folded && Stack == 0;
+
+            // Teen Patti side pots (see TeenPattiClaim): every payment with its step, and how the stack ran out.
+            internal readonly List<(int step, long amount)> Payments = new List<(int, long)>();
+            internal int AllInStep = -1;        // the payment that emptied the stack
+            internal int StepBefore = -1;       // this player's payment before that one (-1: none)
+            internal long AllInPaid, AllInAsked;
         }
 
         public sealed class Row
@@ -45,6 +51,7 @@ namespace GamesPanda.Tables
         readonly List<Player> players = new List<Player>();
         readonly int commissionPct;
         readonly long? commissionCap;
+        int step;
 
         public HandLedger(int commissionPct, long? commissionCap = null)
         {
@@ -70,14 +77,24 @@ namespace GamesPanda.Tables
                                             ?? throw new InvalidOperationException($"{userId} is not in this hand");
 
         /// <summary>Moves chips from the player's stack to the pot; never more than the stack (the rest is an all-in).
-        /// Returns what was actually put in.</summary>
-        public long Put(string userId, long amount)
+        /// Returns what was actually put in. <paramref name="boot"/>: the boot every player puts in at the deal (all boots
+        /// count as one step, for the Teen Patti side pots).</summary>
+        public long Put(string userId, long amount, bool boot = false)
         {
             if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
             var p = Get(userId);
             if (p.Folded) throw new InvalidOperationException($"{userId} has folded");
             long paid = Math.Min(amount, p.Stack);
+            int at = boot ? 0 : ++step;
+            if (p.Stack > 0 && paid == p.Stack && p.AllInStep < 0)
+            {
+                p.AllInStep = at;
+                p.StepBefore = p.Payments.Count > 0 ? p.Payments[p.Payments.Count - 1].step : -1;
+                p.AllInPaid = paid;
+                p.AllInAsked = amount;
+            }
             p.Contributed += paid;
+            if (paid > 0) p.Payments.Add((at, paid));
             return paid;
         }
 
@@ -96,13 +113,17 @@ namespace GamesPanda.Tables
         /// Pays the pot. <paramref name="compare"/>(a, b) &gt; 0 when a's hand beats b's (only called for live players at a
         /// showdown). <paramref name="oddChipOrder"/> lists user ids in the order odd chips of a split go to (Poker: first
         /// seat left of the button; Teen Patti: seat order from the dealer); players not listed come last.
+        /// <paramref name="teenPatti"/>: side pots by <see cref="TeenPattiClaim"/>, since a seen player pays twice what a
+        /// blind one does and unequal contributions do not mean anyone is short.
         /// </summary>
-        public Result Settle(Func<string, string, int> compare, IList<string> oddChipOrder = null)
+        public Result Settle(Func<string, string, int> compare, IList<string> oddChipOrder = null, bool teenPatti = false)
         {
             var live = Live.ToList();
             if (live.Count == 0) throw new InvalidOperationException("Nobody is left in the hand");
 
-            ReturnUncalled();
+            List<(long amount, List<Player> eligible)> tpPots = null;
+            if (!teenPatti) ReturnUncalled();
+            else if (live.Count > 1) tpPots = TeenPattiPots(live);
 
             long pot = Pot;
             long commission = CommissionFor(pot);
@@ -122,16 +143,19 @@ namespace GamesPanda.Tables
             }
             else
             {
-                // Side pots: one layer per distinct contribution level of a live player.
-                var levels = live.Select(p => p.Contributed).Where(x => x > 0).Distinct().OrderBy(x => x).ToList();
-                var pots = new List<(long amount, List<Player> eligible)>();
-                long below = 0;
-                foreach (long level in levels)
+                var pots = tpPots ?? new List<(long amount, List<Player> eligible)>();
+                if (tpPots == null)
                 {
-                    long amount = players.Sum(p => Math.Max(0, Math.Min(p.Contributed, level) - below));
-                    var eligible = live.Where(p => p.Contributed >= level).ToList();
-                    if (amount > 0) pots.Add((amount, eligible));
-                    below = level;
+                    // Side pots: one layer per distinct contribution level of a live player.
+                    var levels = live.Select(p => p.Contributed).Where(x => x > 0).Distinct().OrderBy(x => x).ToList();
+                    long below = 0;
+                    foreach (long level in levels)
+                    {
+                        long amount = players.Sum(p => Math.Max(0, Math.Min(p.Contributed, level) - below));
+                        var eligible = live.Where(p => p.Contributed >= level).ToList();
+                        if (amount > 0) pots.Add((amount, eligible));
+                        below = level;
+                    }
                 }
                 // Chips above the highest live level (a folded player's bet nobody live matched) join the top pot.
                 long rest = pot - pots.Sum(x => x.amount);
@@ -173,6 +197,53 @@ namespace GamesPanda.Tables
             if (result.Players.Sum(r => r.contributed) != totalWon + commission)
                 throw new InvalidOperationException($"Hand does not add up: contributed {pot}, won {totalWon}, commission {commission}");
             return result;
+        }
+
+        /// <summary>
+        /// Teen Patti: how much of <paramref name="p"/>'s chips <paramref name="live"/> can win. A player who is not all-in
+        /// can win everything. An all-in player matched everything put in up to their last full turn, and of each
+        /// player's next payment after that (the round of the all-in) only the part they covered (paid / asked);
+        /// nothing after it.
+        /// </summary>
+        static long TeenPattiClaim(Player live, Player p)
+        {
+            if (live.AllInStep < 0 || live == p) return p.Contributed;
+            long claim = 0;
+            bool roundCounted = false;
+            foreach (var (at, amount) in p.Payments)
+            {
+                if (at <= live.StepBefore) claim += amount;
+                else if (!roundCounted)
+                {
+                    claim += live.AllInAsked > 0 ? amount * live.AllInPaid / live.AllInAsked : amount;
+                    roundCounted = true;
+                }
+            }
+            return Math.Min(claim, p.Contributed);
+        }
+
+        /// <summary>Teen Patti side pots, smallest claim first. Chips of a live player that nobody else can win go back
+        /// to them; a folded player's chips that no live claim reaches join the top pot.</summary>
+        List<(long amount, List<Player> eligible)> TeenPattiPots(List<Player> live)
+        {
+            var claims = live.ToDictionary(l => l, l => players.ToDictionary(p => p, p => TeenPattiClaim(l, p)));
+            var order = live.OrderBy(l => claims[l].Values.Sum()).ThenBy(l => l.Seat).ToList();
+            var taken = players.ToDictionary(p => p, p => 0L);
+            var pots = new List<(long amount, List<Player> eligible)>();
+            for (int k = 0; k < order.Count; k++)
+            {
+                long amount = 0;
+                foreach (var p in players)
+                {
+                    long upTo = Math.Max(taken[p], claims[order[k]][p]);
+                    amount += upTo - taken[p];
+                    taken[p] = upTo;
+                }
+                if (amount > 0) pots.Add((amount, order.Skip(k).ToList()));
+            }
+            foreach (var p in live)
+                if (p.Contributed > taken[p]) p.Contributed = taken[p];     // uncalled: back to the owner
+            return pots;
         }
 
         /// <summary>The part of the biggest bet that nobody else put in goes back to its owner before the pots are built.</summary>

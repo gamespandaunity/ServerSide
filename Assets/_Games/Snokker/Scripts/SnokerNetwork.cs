@@ -33,7 +33,13 @@ public class SnokerNetwork : NetworkBehaviour
     }
     private void OnDestroy()
     {
-        Instance = null;
+        // QA 26 Nov (after both phones reconnected, a shot moved the aim line, the stick and the cue ball together
+        // on the other phone): a reconnect reloads this scene, and the OLD scene's OnDestroy can run after the NEW
+        // SnokerNetwork's Awake. Clearing Instance unconditionally then left the live one unreachable, so every
+        // StickManager Rpc (RpcExecuteBallHit among them: it hides the stick and the line and marks the balls
+        // moving) threw on that phone for the rest of the match.
+        if (Instance == this)
+            Instance = null;
     }
 
     #region Public Fields
@@ -427,7 +433,7 @@ public class SnokerNetwork : NetworkBehaviour
     {
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);
-        turnDuration = 30;
+        turnDuration = 20;   // QA 1 Dec: 20 s turns (the phones' SnokerNetwork.TurnSeconds)
         StickManager.instance.isTimerRunning = true;
         TimerCorotine = StartCoroutine(TurnTimer());
     }
@@ -479,7 +485,7 @@ public class SnokerNetwork : NetworkBehaviour
     }
     private void Update()
     {
-        float fillAmount = 1f - (StickManager.instance.turnTimer / 30f);   // the turn is 30 s (StartTurnTimer)
+        float fillAmount = 1f - (StickManager.instance.turnTimer / 20f);   // the turn is 20 s (StartTurnTimer)
         fillAmount = Mathf.Clamp01(fillAmount);
         if (_mainScript.playerOneTimer.gameObject.activeInHierarchy)
         {
@@ -844,7 +850,7 @@ public class SnokerNetwork : NetworkBehaviour
         StickManager.instance.CmdAnnounceVictory(staticVariables.UserProfiledata.user._id, reason);
 
     }
-    public void Victory(int id, string reason)
+    public void Victory(string id, string reason)
     {
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);

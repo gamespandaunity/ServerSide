@@ -97,6 +97,8 @@ namespace GamesPanda.Tables
         public void Abandon(string userId)
         {
             if (Over || h.SeatOf(userId) == null) return;
+            // All-in: nothing more to decide, so they stay in for the showdown and leave after the hand.
+            if (h.Ledger.Get(userId).AllIn) return;
             h.Pack(userId, "left the table");
         }
 
@@ -183,6 +185,8 @@ namespace GamesPanda.Tables
         public void Abandon(string userId)
         {
             if (Over || h.SeatOf(userId) == null) return;
+            // All-in: nothing more to decide, so they stay in for the showdown and leave after the hand.
+            if (h.Ledger.Get(userId).AllIn) return;
             h.Fold(userId, "left the table");
         }
 

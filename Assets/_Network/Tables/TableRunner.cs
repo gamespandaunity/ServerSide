@@ -127,6 +127,8 @@ namespace GamesPanda.Tables
             if (userOfConnection.ContainsValue(user)) return;   // already back on a new connection
             Seats.SetConnected(user, false, now);
             output.Log($"{user} disconnected");
+            // Gone on their own turn: the short timer an away player gets, not the rest of the full one.
+            if (State == Phase.Playing && user == turnOf && turnEndsAt > now.AddSeconds(3)) turnEndsAt = now.AddSeconds(3);
             dirty = true;
         }
 
@@ -146,9 +148,12 @@ namespace GamesPanda.Tables
 
             if (State != Phase.Playing || Hand == null || Hand.Over) { Refuse(user, "no hand is running"); return; }
             if (msg.hand != 0 && msg.hand != Hand.HandNo) { Refuse(user, "that hand is over"); return; }
+            // Only the player the timer runs for restarts it, and seeing the cards does not: otherwise SEE (allowed at
+            // any time) or an early fold from someone else would keep the turn alive forever.
+            bool turnTaken = user == turnOf && msg.a != "see";
             string why = Hand.Act(user, msg.a, msg.amount, msg.yes);
             if (why != null) { Refuse(user, why); return; }
-            AfterHandChange(acted: true);
+            AfterHandChange(acted: turnTaken);
         }
 
         void Refuse(string user, string why)
@@ -256,7 +261,9 @@ namespace GamesPanda.Tables
                 }
                 openFailures = 0;
                 // Someone may have left while the backend answered.
-                var still = players.Where(p => Seats.Find(p.UserId) != null && p.Connected).ToList();
+                // (Asked to leave while the hand opened: already being paid out by StandUp, so not dealt in.)
+                var still = players.Where(p => Seats.Find(p.UserId) == p && p.Connected &&
+                                               p.State == TableSeats.State.Seated && !leaving.Contains(p.UserId)).ToList();
                 if (still.Count < 2) { State = Phase.Waiting; dirty = true; return; }
                 HandNo = handNo;
                 Dealer = dealer;

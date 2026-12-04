@@ -213,7 +213,9 @@ public class StickManager : NetworkBehaviour
     [Command(requiresAuthority = false)]
     public void CmdGetCurrentTurn()
     {
-        this.Delay(3, () =>
+        // QA 26 Nov ("5-7 s to become stable after a reconnect"): the phone only asks once its own table is wired
+        // (OnServerTossDone waits for the cue ball), so the server no longer sits on the answer for 3 s.
+        this.Delay(1, () =>
         {
             // This runs on server   
             SnokerGameManager.bBallInHand.Show("Ball in hand Server");
@@ -739,13 +741,13 @@ public class StickManager : NetworkBehaviour
         SnokerNetwork.Instance.RpcShowNotification(text, isFoul);
     }
     [Command(requiresAuthority = false)]
-    public void CmdAnnounceVictory(int playerId, string reaosn)
+    public void CmdAnnounceVictory(string playerId, string reaosn)
     {
         ClaimedWinGuard.Accept(playerId, "Snooker", reaosn, () => ServerAnnounceVictory(playerId, reaosn));
     }
 
     [Server]
-    private void ServerAnnounceVictory(int playerId, string reaosn)
+    private void ServerAnnounceVictory(string playerId, string reaosn)
     {
         SnookerFlow.SendResult(playerId.ToString(), "victory announced: " + reaosn);
         ApiAndRoomManager._instance.WinnerLossChallenge(playerId.ToString());
@@ -764,7 +766,7 @@ public class StickManager : NetworkBehaviour
     }
 
     [ClientRpc]
-    public void RpcAnnounceVictory(int playerId, string reason)
+    public void RpcAnnounceVictory(string playerId, string reason)
     {
         SnokerNetwork.Instance.Victory(playerId, reason);
 

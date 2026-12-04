@@ -379,6 +379,7 @@ namespace CarRace
         }
 
         MatchFlow.Log("Car Race", $"opponent disconnected — {FlowWho(sender)} asked for the result");
+        if (networkManager.ServerHoldWhileOpponentLoads("Car Race", () => ServerDeclareConnectedPlayerWinner(sender))) return;
         ServerDeclareConnectedPlayerWinner(sender);
     }
 

@@ -124,7 +124,8 @@ namespace Snake_Ladder
                 // ...but never past the server's lifetime: a pause eats into the clock once the end of that is near.
                 while ((IsMultiSeatTable
                         ? MatchSeats.Current.ConnectedCount == 0
-                        : NetworkGameManager.Instance != null && NetworkGameManager.Instance.currentPlayerCount < 2)
+                        : NetworkGameManager.Instance != null && (NetworkGameManager.Instance.currentPlayerCount < 2
+                                                                   || AwayClock.Running))   // tester 26 Nov: held while a player is away
                        && LifetimeLeft > remainingTime)
                 {
                     yield return new WaitForSeconds(0.5f);
@@ -832,12 +833,44 @@ namespace Snake_Ladder
 
         #endregion
         #region Timer
+        // Tester 26 Nov ("when a player disconnects the turn timer keeps running"): the turn is also held while the away
+        // clock runs (AwayClock: 5 s of silence, or a drop). The head count only falls when the transport gives the
+        // connection up (about 20 s), so for those seconds the 10 s turn kept timing out and passing to the other side.
         private bool IsTurnTimerPaused()
         {
             if (IsMultiSeatTable) return false;   // N seats: a dropped seat is skipped, the table never waits
             return NetworkGameManager.Instance != null
                 && (NetworkGameManager.Instance.IsPaused
-                    || NetworkGameManager.Instance.currentPlayerCount < 2);
+                    || NetworkGameManager.Instance.currentPlayerCount < 2
+                    || AwayClock.Running);
+        }
+
+        bool turnTimerHeld;
+        string turnTimerHeldFor;   // the away player while the turn was held (null: not known)
+
+        [Server]
+        void ServerNoteTurnTimerPaused()
+        {
+            if (!string.IsNullOrEmpty(AwayClock.AwayPlayerId)) turnTimerHeldFor = AwayClock.AwayPlayerId;
+            if (turnTimerHeld) return;
+            turnTimerHeld = true;
+            MatchFlow.Log("Snake & Ladder", $"turn clock held ({currentTimer:0.0} s left for {FlowWho(currentTurnPlayerNumber)}) — " +
+                (AwayClock.Running ? $"{MatchFlow.Who(AwayClock.AwayPlayerId)} is away" : "a player is away or paused"));
+        }
+
+        [Server]
+        void ServerNoteTurnTimerResumed()
+        {
+            if (!turnTimerHeld) return;
+            turnTimerHeld = false;
+            // The player who was away and has the turn gets the whole turn again: their phone has just reloaded the board
+            // (as Carrom, 11 Nov). Anyone else's turn goes on from where it was held.
+            if (!string.IsNullOrEmpty(turnTimerHeldFor) && TryResolvePlayerIndex(turnTimerHeldFor, out int away)
+                && away == currentTurnPlayerNumber)
+                currentTimer = timerDuration;
+            turnTimerHeldFor = null;
+            nextTimerSyncAt = 0f;   // the phones get the clock as it runs now, not at the next 0.2 s sample
+            MatchFlow.Log("Snake & Ladder", $"turn clock runs again ({currentTimer:0.0} s left for {FlowWho(currentTurnPlayerNumber)})");
         }
 
         private void Update()
@@ -861,7 +894,11 @@ namespace Snake_Ladder
                 // player in the room the turn must not time out and flip while the other
                 // side is still inside its reconnect window.
                 if (IsTurnTimerPaused())
+                {
+                    ServerNoteTurnTimerPaused();
                     return;
+                }
+                ServerNoteTurnTimerResumed();
 
                 currentTimer -= Time.deltaTime;
 
@@ -920,6 +957,10 @@ namespace Snake_Ladder
         [Server]
         public void ServerStopTimerCompletely()
         {
+            // Tester 26 Nov: the phones now count the ring down themselves between samples, so tell them it stopped (a
+            // roll, a result) - nothing was sent before and the ring kept its last "running" state.
+            if (isTimerRunning && NetworkServer.active) RpcSyncTimer(currentTimer, false);
+            lastTimerSyncRunning = false;
             isTimerRunning = false;
             currentTimer = 0;
             Debug.Log("🕐 [Server] Timer stopped completely");
@@ -1141,11 +1182,29 @@ namespace Snake_Ladder
                         currentTurnPlayerNumber,
                         currentTimer,
                         isTimerRunning && !IsTurnTimerPaused());
+                    // Tester 26 Nov (after both players came back the two phones showed different turns): the phone that
+                    // stayed gets the server's turn again too, so both show the same player after every reconnect. Not
+                    // during a move - the mover's dice must stay off until the turn passes.
+                    if (!serverMoveInProgress)
+                    {
+                        RpcNotifyFirstTurn(currentTurnPlayerNumber);
+                        lastTimerSyncRunning = !(isTimerRunning && !IsTurnTimerPaused());   // a clock sample right after it
+                    }
                 }
                 return;
             }
             // ✅ Spawn network player object for this client
             SpawnNetworkPlayerForClient(sender, playerID);
+
+            // QA 1 Dec: a player whose first request comes after the game started (it started without them) gets the
+            // board and the turn now; the start-time Rpcs went out before this phone was in.
+            if (hasGameStarted && currentEnvironmentIndex >= 0)
+            {
+                MatchFlow.Log("Snake & Ladder", $"{MatchFlow.Who(playerID)} joined after the start - sending board {currentEnvironmentIndex} and the turn");
+                TargetSyncEnvironment(sender, currentEnvironmentIndex);
+                if (gameInProgress && currentTurnPlayerNumber >= 0)
+                    TargetSyncTurnState(sender, currentTurnPlayerNumber, currentTimer, isTimerRunning && !IsTurnTimerPaused());
+            }
 
 
             CheckAllPlayersReadyAndStartGame();
@@ -1243,6 +1302,7 @@ namespace Snake_Ladder
             {
                 // Spawn player object
                 GameObject playerObject = Instantiate(playerPrefab);
+                SmoothTokenSync(playerObject);
 
                 // Assign to the client
                 NetworkServer.Spawn(playerObject);
@@ -1278,6 +1338,38 @@ namespace Snake_Ladder
                 Debug.Log($"[Seats] Waiting for every seat ({SpawnedSeatTokens()}/{seatCount} tokens).");
                 return;
             }
+            // QA 1 Dec (local test): a 2-player game started on the FIRST player's request. The second phone, still
+            // loading, missed the board (it showed different snakes and ladders) and lost its first turn to the clock.
+            // Wait for both tokens, up to BothPlayersWaitSeconds; after that start anyway (the away clock handles a
+            // player who never comes).
+            if (!IsMultiSeatTable && !hasGameStarted && !(networkPlayer1 && networkPlayer2))
+            {
+                if (waitForSecondPlayerRoutine == null)
+                {
+                    MatchFlow.Log("Snake & Ladder", $"waiting up to {BothPlayersWaitSeconds:0} s for the second player before starting");
+                    waitForSecondPlayerRoutine = StartCoroutine(StartWhenBothPlayersOrTimeout());
+                }
+                return;
+            }
+            StartGameNow();
+        }
+
+        const float BothPlayersWaitSeconds = 15f;
+        Coroutine waitForSecondPlayerRoutine;
+
+        System.Collections.IEnumerator StartWhenBothPlayersOrTimeout()
+        {
+            float until = Time.realtimeSinceStartup + BothPlayersWaitSeconds;
+            while (!(networkPlayer1 && networkPlayer2) && Time.realtimeSinceStartup < until)
+                yield return new WaitForSecondsRealtime(0.2f);
+            waitForSecondPlayerRoutine = null;
+            if (!(networkPlayer1 && networkPlayer2))
+                MatchFlow.Log("Snake & Ladder", $"second player not in after {BothPlayersWaitSeconds:0} s - starting anyway");
+            StartGameNow();
+        }
+
+        void StartGameNow()
+        {
             if (!hasGameStarted)
             {
                 Debug.Log("🎬 [Server] Both players connected! Starting game...");
@@ -1340,6 +1432,12 @@ namespace Snake_Ladder
             StartGame?.Invoke();
 
             inGame = true;
+
+            // Reconnect test 30 Nov: the two phones of one match showed different boards (snakes and ladders in different
+            // places). The board is sent once, at the start; a phone still loading then kept its default board. Send it
+            // again once both are in the game (an Rpc a phone already applied changes nothing).
+            yield return new WaitForSeconds(1.5f);
+            if (currentEnvironmentIndex >= 0) RpcSetEnvironment(currentEnvironmentIndex);
         }
         // ========== CLIENT RPC - ALL CLIENTS ==========
         [ClientRpc]
@@ -1497,7 +1595,7 @@ namespace Snake_Ladder
         // ========== CLEANUP ==========
 
         [Command(requiresAuthority = false)]
-        public void CmdPlayerFinished(int ignoredPlayerId, NetworkConnectionToClient sender = null)
+        public void CmdPlayerFinished(string ignoredPlayerId, NetworkConnectionToClient sender = null)
         {
             if (!TryResolveConnection(sender, out string authoritativePlayerId, out _))
                 return;
@@ -1513,7 +1611,7 @@ namespace Snake_Ladder
             ShowServerWinner(playerId);
         }
          [Command(requiresAuthority = false)]
-        public void CmdTimerEnd(int ignoredPlayerId)
+        public void CmdTimerEnd(string ignoredPlayerId)
         {
             Debug.LogWarning("[SnakeServerResult] Legacy client timer result ignored; the server timer owns the result.");
         }
@@ -1595,6 +1693,18 @@ namespace Snake_Ladder
             return string.Join(", ", names);
         }
 
+        // Client 30 Nov ("bead is moving with jerking"): the token prefabs send their NetworkTransform every 0.1 s, but the
+        // phones size their interpolation buffer from the client send rate (30 a second). Each 0.1 s gap ran the buffer
+        // dry, so the token stopped and then jumped to the next sample: a stutter on every square of a move. The tokens
+        // now go out at the phones' rate. onlySyncOnChange stays on, so an idle token still sends nothing.
+        const float TokenSyncInterval = 1f / 30f;
+
+        static void SmoothTokenSync(GameObject token)
+        {
+            foreach (NetworkTransformBase nt in token.GetComponentsInChildren<NetworkTransformBase>(true))
+                nt.syncInterval = TokenSyncInterval;
+        }
+
         [Server]
         void ServerSpawnSeatToken(int seat, string playerID)
         {
@@ -1602,6 +1712,7 @@ namespace Snake_Ladder
             GameObject prefab = seat % 2 == 0 ? player1NetworkPrefab : player2NetworkPrefab;
             if (prefab == null) { Debug.LogError($"[Seats] Token prefab missing for seat {seat}."); return; }
             GameObject token = Instantiate(prefab);
+            SmoothTokenSync(token);
             NetworkServer.Spawn(token);
             token.GetComponent<SnakePlayerRef>().playerID = playerID;
             seatTokens[seat] = token;

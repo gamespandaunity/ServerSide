@@ -18,7 +18,7 @@ namespace GamesPanda.Tables
     ///   the asker pays one chaal, the other answers yes or no. On yes the lower hand packs; equal hands: the asker packs.
     /// - Pot limit: once the pot reaches <see cref="Config.PotLimit"/>, every hand still in is shown.
     /// - A player who cannot cover a chaal puts in the rest of the stack (all-in) and waits for the showdown; side pots
-    ///   keep the others' extra bets apart.
+    ///   keep the others' later bets apart (HandLedger.TeenPattiClaim: a seen player paying double is not a side pot).
     /// - Exact tie at a showdown: the pot is split.
     /// </summary>
     public sealed class TeenPattiHandEngine
@@ -83,7 +83,7 @@ namespace GamesPanda.Tables
             {
                 if (p.stack < rules.Boot) throw new ArgumentException($"{p.userId} has less than one boot");
                 Ledger.Join(p.userId, p.seat, p.stack);
-                Ledger.Put(p.userId, rules.Boot);
+                Ledger.Put(p.userId, rules.Boot, boot: true);
                 seats.Add(new Seat { UserId = p.userId, Number = p.seat });
             }
             foreach (var s in seats) s.Cards = new[] { deck.Draw(), deck.Draw(), deck.Draw() };
@@ -162,9 +162,13 @@ namespace GamesPanda.Tables
             var s = SeatOf(userId);
             if (s == null || State == Phase.Over || !InHand(s)) return "not in the hand";
             bool wasTurn = State == Phase.Betting && OnTurn == userId;
+            string askerDone = null;
             if (State == Phase.SideShow && PendingSideShow.HasValue &&
                 (PendingSideShow.Value.asker == userId || PendingSideShow.Value.target == userId))
             {
+                // The asked player packs (or leaves) before answering: the asker already paid for this turn, so
+                // the turn moves on from them instead of asking them to pay again.
+                if (PendingSideShow.Value.target == userId) askerDone = PendingSideShow.Value.asker;
                 PendingSideShow = null;
                 State = Phase.Betting;
             }
@@ -172,7 +176,8 @@ namespace GamesPanda.Tables
             Log.Add($"{userId} {why}");
             lastAction = why == "timed out" ? "timeout" : "pack";
             if (PlayersIn == 1) { Finish(lastAction == "timeout" ? "timeout" : "all_folded"); return null; }
-            if (wasTurn || !CanAct(seats[TurnIndex])) NextTurn();
+            if (askerDone != null) { TurnIndex = seats.IndexOf(SeatOf(askerDone)); NextTurn(); }
+            else if (wasTurn || !CanAct(seats[TurnIndex])) NextTurn();
             CheckEndOfBetting();
             return null;
         }
@@ -256,7 +261,7 @@ namespace GamesPanda.Tables
         {
             if (State == Phase.Over) return;
             // At most one player can still bet and the rest are all-in: nobody is left to bet against, so show
-            // everything. (Chips above what the others could match go back to their owner, HandLedger.ReturnUncalled.)
+            // everything. (Chips nobody else could match go back to their owner, HandLedger.TeenPattiPots.)
             if (seats.Count(CanAct) <= 1 && PlayersIn >= 2) Finish("showdown");
         }
 
@@ -281,7 +286,7 @@ namespace GamesPanda.Tables
             State = Phase.Over;
             Reason = reason;
             // Odd chips of a split go round the table from the first seat after the dealer.
-            Result = Ledger.Settle(Compare, seats.Select(s => s.UserId).ToList());
+            Result = Ledger.Settle(Compare, seats.Select(s => s.UserId).ToList(), teenPatti: true);
             Log.Add($"hand {HandNo} over ({reason}): pot {Result.Pot}, commission {Result.Commission}, " +
                     string.Join(", ", Result.Players.Where(r => r.won > 0).Select(r => $"{r.user_id} wins {r.won}")));
         }

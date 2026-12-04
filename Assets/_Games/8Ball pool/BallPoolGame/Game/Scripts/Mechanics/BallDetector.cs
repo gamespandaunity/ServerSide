@@ -44,7 +44,8 @@ namespace BallPool
 
         public void OnTriggerEnter(Collider other)
         {
-            if (BallPoolGameLogic.playMode == PlayMode.Replay || BallPoolGameLogic.controlFromNetwork)
+            if (BallPoolGameLogic.playMode == PlayMode.Replay
+                || (BallPoolGameLogic.controlFromNetwork && !PhysicsHandeler.ServerSimTakeover))   // server finishing a shot (8 Ball E3)
             {
                 return;
             }
@@ -93,7 +94,8 @@ namespace BallPool
 
         public void OnCollisionExit(Collision collision)
         {
-            if (BallPoolGameLogic.playMode == PlayMode.Replay || BallPoolGameLogic.controlFromNetwork)
+            if (BallPoolGameLogic.playMode == PlayMode.Replay
+                || (BallPoolGameLogic.controlFromNetwork && !PhysicsHandeler.ServerSimTakeover))   // server finishing a shot (8 Ball E3)
             {
                 return;
             }
