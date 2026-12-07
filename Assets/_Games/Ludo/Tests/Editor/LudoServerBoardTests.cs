@@ -217,6 +217,36 @@ namespace LudoGame.Tests
         }
 
         [Test]
+        public void TimeOverRanksByTokensOutThenKillsThenProgressThenMissedTurns()
+        {
+            var b = Playing4();
+            b.Pos[0] = new[] { 10, 12, -1, -1 };   // 2 out, 1 kill, progress 22
+            b.Pos[1] = new[] { 3, -1, -1, -1 };    // 1 out
+            b.Pos[2] = new[] { 30, 2, -1, -1 };    // 2 out, 1 kill, progress 32 - ahead of seat 0
+            b.Pos[3] = new[] { 5, 6, -1, -1 };     // 2 out, 2 kills - best
+            b.Kills[0] = 1; b.Kills[2] = 1; b.Kills[3] = 2;
+            CollectionAssert.AreEqual(new[] { 3, 2, 0, 1 }, b.Ranking());
+            b.Pos[2] = new[] { 10, 12, -1, -1 };   // level with seat 0 now: fewer missed turns decides
+            b.Missed[0] = 2; b.Missed[2] = 1;
+            CollectionAssert.AreEqual(new[] { 3, 2, 0, 1 }, b.Ranking());
+            b.Missed[2] = 3;
+            CollectionAssert.AreEqual(new[] { 3, 0, 2, 1 }, b.Ranking());
+        }
+
+        [Test]
+        public void FarthestLegalPawnPicksTheTokenFurthestAlong()
+        {
+            var b = Playing4();
+            b.Pos[0] = new[] { -1, 20, 7, 49 };
+            b.CanEnterHome[0] = false;
+            Assert.AreEqual(1, b.FarthestLegalPawn(0, 3));   // 49+3 would enter the home column without a kill
+            Assert.AreEqual(3, b.FarthestLegalPawn(0, 1));
+            b.Pos[0] = new[] { -1, -1, -1, -1 };
+            Assert.AreEqual(-1, b.FarthestLegalPawn(0, 4));
+            Assert.AreEqual(0, b.FarthestLegalPawn(0, 6));
+        }
+
+        [Test]
         public void SnapshotV2CarriesEverySeat()
         {
             var b = Playing4();

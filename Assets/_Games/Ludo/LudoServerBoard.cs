@@ -36,6 +36,10 @@ public class LudoServerBoard
     public readonly SeatState[] State;
     /// <summary>Players in the order they got all 4 tokens home.</summary>
     public readonly List<int> FinishOrder = new List<int>();
+    /// <summary>Opponent tokens each player sent back to base (QA 7 Dec, Ludo 4P: the 2nd time-over tie-break).</summary>
+    public readonly int[] Kills;
+    /// <summary>Turns each player let run out (the server played them; QA 7 Dec: the 4th time-over tie-break).</summary>
+    public readonly int[] Missed;
 
     /// <summary>Whose turn.</summary>
     public int Turn;
@@ -62,6 +66,8 @@ public class LudoServerBoard
         for (int s = 0; s < seats; s++) Pos[s] = new[] { -1, -1, -1, -1 };
         CanEnterHome = new bool[seats];
         State = new SeatState[seats];
+        Kills = new int[seats];
+        Missed = new int[seats];
         diceIndex = new int[seats];
         nextSix = new int[seats];
         sixStreak = new int[seats];
@@ -168,6 +174,7 @@ public class LudoServerBoard
                 if (r.Captured < 0) { r.Captured = which; r.CapturedSeat = opp; }
             }
             if (r.Captures.Count > 0) CanEnterHome[pl] = true;
+            Kills[pl] += r.Captures.Count;
         }
 
         r.ReachedHome = r.To == Home;
@@ -219,6 +226,24 @@ public class LudoServerBoard
         return n;
     }
 
+    /// <summary>Tokens out of the yard (on the track, in the home column or home).</summary>
+    public int OutCount(int pl)
+    {
+        int n = 0;
+        for (int q = 0; q < 4; q++) if (Pos[pl][q] >= 0) n++;
+        return n;
+    }
+
+    /// <summary>The legal token furthest along for an automatic move (a missed turn): the highest position, a token in
+    /// the yard last; -1 when none can move.</summary>
+    public int FarthestLegalPawn(int pl, int steps)
+    {
+        int best = -1;
+        foreach (int p in LegalPawns(pl, steps))
+            if (best < 0 || Pos[pl][p] > Pos[pl][best]) best = p;
+        return best;
+    }
+
     public int Progress(int pl)
     {
         int n = 0;
@@ -226,8 +251,9 @@ public class LudoServerBoard
         return n;
     }
 
-    /// <summary>Players best first: finished in finish order, then those still playing by tokens home, then progress
-    /// (a full tie keeps seat order — the tie rule is a product decision), then those who left.</summary>
+    /// <summary>Players best first: finished in finish order, then those still playing by tokens home, then (QA 7 Dec,
+    /// Ludo 4P time over) tokens out of the yard, kills, board position (progress), fewest missed turns; a full tie
+    /// keeps seat order. Those who left come last.</summary>
     public List<int> Ranking()
     {
         var playing = new List<int>();
@@ -240,7 +266,10 @@ public class LudoServerBoard
         playing.Sort((a, b) =>
         {
             int c = HomeCount(b).CompareTo(HomeCount(a));
+            if (c == 0) c = OutCount(b).CompareTo(OutCount(a));
+            if (c == 0) c = Kills[b].CompareTo(Kills[a]);
             if (c == 0) c = Progress(b).CompareTo(Progress(a));
+            if (c == 0) c = Missed[a].CompareTo(Missed[b]);
             return c != 0 ? c : a.CompareTo(b);
         });
         var order = new List<int>(FinishOrder);

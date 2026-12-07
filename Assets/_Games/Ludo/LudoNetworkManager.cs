@@ -130,7 +130,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         GameGUIController.insta.countDownGameTimer.color = Color.red;
         if (IsMultiSeat)
         {
-            LudoFourPlayerResult.Show(winnerID, "Time over - most tokens home wins");
+            LudoFourPlayerResult.Show(winnerID, LudoFourPlayerResult.TimeOver);
             return;
         }
 
@@ -203,7 +203,13 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
     public static bool ServerAuthority => instance != null && instance.serverAuthority;
 
-    const float TurnSeconds = 24f;          // the phone's own turn bar is 20 s; the server waits a little longer
+    // The phone's own turn bar is 10 s (LudoGame.GameManager.playerTime; owner, 4 Dec: turn times halved); the server
+    // waits a little longer and then plays the turn itself (ServerAutoPlay). It was 24 against that 10 s bar - the
+    // "turn change takes long / looks stuck" of QA 7 Dec (Ludo 4P): 14 s of a full board doing nothing.
+    const float TurnSeconds = 11f;
+    // A seat that is away (dropped, or silent - ServerWatchSilence) gets its turns played after this, not after a full
+    // turn: QA 7 Dec, "when one player disconnects the other 3 are stuck".
+    const float AwayTurnSeconds = 2f;
     const float AfterDiceSeconds = 1.6f;    // dice animation (0.6 s) + the 1 s the phone waits before passing
     const float MoveSecondsPerSquare = 0.13f;   // LudoPawnController.singlePathSpeed
 
@@ -211,6 +217,10 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     int creatorPl;                          // creator's index in the phones' playerObjects (sorted by user id)
     bool passingTurn, matchOver;
     float turnDeadline;
+    int rollSerial;                         // bumps on every roll: a delayed automatic move checks it is still that roll
+
+    /// <summary>Seconds <paramref name="pl"/> gets for a turn: a full turn, or AwayTurnSeconds while away.</summary>
+    float TurnFor(int pl) => seatAway.Contains(pl) ? AwayTurnSeconds : TurnSeconds;
     Coroutine turnClock;
 
     [Server]
@@ -303,29 +313,39 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             return;
         }
 
+        ServerRoll(pl, false);
+    }
+
+    /// <summary>Roll for <paramref name="pl"/> (asked by the phone, or <paramref name="auto"/>: the server plays a turn
+    /// that ran out). Returns the roll waiting for a move, or 0 when the turn passed (no legal move / third 6).</summary>
+    [Server]
+    int ServerRoll(int pl, bool auto)
+    {
         int steps = board.Roll(pl);
+        rollSerial++;
         board.SixesThisTurn = steps == 6 ? board.SixesThisTurn + 1 : 0;
-        MatchFlow.Log("Ludo", $"{FlowName(pl)} rolled a {steps} (server dice)");
+        MatchFlow.Log("Ludo", $"{FlowName(pl)} rolled a {steps} (server dice{(auto ? ", automatic" : "")})");
         RpcServerDice(pl, steps);
 
         if (board.SixesThisTurn == 3)
         {
             MatchFlow.Log("Ludo", $"third 6 in a row — {FlowName(pl)} loses the turn");
             ServerPassTurn(AfterDiceSeconds);
-            return;
+            return 0;
         }
         var legal = board.LegalPawns(pl, steps);
         if (legal.Count == 0)
         {
             MatchFlow.Log("Ludo", $"{FlowName(pl)} has no legal move with a {steps}");
             ServerPassTurn(AfterDiceSeconds);
-            return;
+            return 0;
         }
         board.PendingSteps = steps;
-        turnDeadline = Time.time + TurnSeconds;
+        turnDeadline = Time.time + TurnFor(pl);
         // QA 3 Nov: the reconnect snapshot carries this roll, so a phone that drops before the dice reach it can still
         // move after it is back (before, it showed the dice to roll again and the server refused: "roll_twice").
         ServerPublishBoard();
+        return steps;
     }
 
     /// <summary>A phone asks to move one of its tokens by the server's last roll.</summary>
@@ -353,9 +373,17 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             return;
         }
 
+        ServerMove(pl, pawn, false);
+    }
+
+    /// <summary>Move <paramref name="pawn"/> of <paramref name="pl"/> by the pending roll (already checked legal).</summary>
+    [Server]
+    void ServerMove(int pl, int pawn, bool auto)
+    {
+        int steps = board.PendingSteps;
         var r = board.Apply(pl, pawn, steps);
         board.PendingSteps = 0;
-        MatchFlow.Log("Ludo", $"{FlowName(pl)} moved token {pawn + 1} by {steps}: {(r.From < 0 ? "base" : "square " + r.From)} → " +
+        MatchFlow.Log("Ludo", $"{FlowName(pl)} moved token {pawn + 1} by {steps}{(auto ? " (automatic, furthest token)" : "")}: {(r.From < 0 ? "base" : "square " + r.From)} → " +
                               (r.ReachedHome ? "home" : "square " + r.To));
         foreach (var c in r.Captures)
             MatchFlow.Log("Ludo", $"{FlowName(c.Seat)}'s token {c.Pawn + 1} was captured by {FlowName(pl)} — back to base");
@@ -369,13 +397,20 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             ServerWin(pl, "all 4 tokens home");
             return;
         }
+        // QA 7 Dec (Ludo 4P): "1st bead home will decide the game winner and game will end." 3-4 seats only; the
+        // 2-player game still plays to 4 tokens home.
+        if (board.Seats > 2 && r.ReachedHome)
+        {
+            ServerWin(pl, "first token home");
+            return;
+        }
         // The phone animates step by step (MoveBySteps: 0.13 s a square), then runs its own extra-roll / turn-end.
         // Was 1 + 0.35 a square and another 1 s before the turn passed: up to 4 s of nothing after a 6 (QA 19 Oct).
         float moveSeconds = 0.4f + steps * MoveSecondsPerSquare;
         if (r.ExtraRoll)
         {
             MatchFlow.Log("Ludo", $"{FlowName(pl)} rolls again ({(r.Captured >= 0 ? "capture" : r.ReachedHome ? "token home" : "rolled a 6")})");
-            turnDeadline = Time.time + moveSeconds + TurnSeconds;
+            turnDeadline = Time.time + moveSeconds + TurnFor(pl);
         }
         else
         {
@@ -396,15 +431,15 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             board.PendingSteps = 0;
             board.SixesThisTurn = 0;
             passingTurn = false;
-            turnDeadline = Time.time + TurnSeconds;
+            turnDeadline = Time.time + TurnFor(board.Turn);
             ServerPublishBoard();
             MatchFlow.Log("Ludo", $"turn → {FlowName(board.Turn)}");
             RpcServerTurn(board.Turn);
         });
     }
 
-    // The server's own turn timer: a player who neither rolls nor moves loses the turn (the phone's bar does the same
-    // locally; this one is the one that counts). Paused while a player is disconnected.
+    // The server's own turn timer: a player who neither rolls nor moves has the turn played for them (the phone's bar
+    // runs the same time locally; this one is the one that counts). Paused while a 2-player opponent is away.
     [Server]
     IEnumerator ServerTurnClock()
     {
@@ -412,12 +447,42 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         while (!matchOver)
         {
             yield return wait;
+            if (board.Seats > 2) ServerWatchSilence();
+            if (matchOver) yield break;
             // QA 6 Nov: held while a player is away too (AwayClock), matching the phones' frozen turn bar.
             if (TableShort() || AwayClock.Running) { turnDeadline += 0.5f; continue; }
             if (passingTurn || Time.time < turnDeadline) continue;
+            if (board.Seats > 2) { ServerAutoPlay(board.Turn); continue; }
+            // 2 players: the turn passes, as before.
             MatchFlow.Log("Ludo", $"turn timer ran out for {FlowName(board.Turn)}" + (board.PendingSteps > 0 ? $" (rolled a {board.PendingSteps}, no move)" : " (did not roll)"));
             ServerPassTurn(0f);
         }
+    }
+
+    /// <summary>QA 7 Dec (Ludo 4P): "If a turn is missed the dice will roll automatically and the farthest bead will
+    /// play the dice amount automatically." It used to pass the turn with nothing played. Counted as a missed turn
+    /// (the 4th time-over tie-break).</summary>
+    [Server]
+    void ServerAutoPlay(int pl)
+    {
+        board.Missed[pl]++;
+        MatchFlow.Log("Ludo", $"turn timer ran out for {FlowName(pl)}" + (board.PendingSteps > 0 ? $" (rolled a {board.PendingSteps}, no move)" : " (did not roll)") +
+                              $" — played automatically (missed turns {board.Missed[pl]})");
+        if (board.PendingSteps > 0)
+        {
+            ServerMove(pl, board.FarthestLegalPawn(pl, board.PendingSteps), true);
+            return;
+        }
+        int steps = ServerRoll(pl, true);
+        if (steps <= 0) return;   // the turn passed (no legal move / third 6)
+        int serial = rollSerial;
+        turnDeadline = Time.time + AfterDiceSeconds + TurnSeconds;   // the move below comes first
+        // The dice animation first, as for a roll the phone asked for; the player can still move it themselves meanwhile.
+        this.Delay(AfterDiceSeconds, () =>
+        {
+            if (matchOver || passingTurn || board.Turn != pl || rollSerial != serial || board.PendingSteps != steps) return;
+            ServerMove(pl, board.FarthestLegalPawn(pl, steps), true);
+        });
     }
 
     /// <summary>A phone asked for the board after (re)joining the scene (GameGUIController, ReconnectGame). QA 3 Nov: the
@@ -430,7 +495,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         int pl = PlOf(conn);
         if (pl >= 0 && pl == board.Turn && !passingTurn)
         {
-            turnDeadline = Mathf.Max(turnDeadline, Time.time + TurnSeconds);
+            turnDeadline = Mathf.Max(turnDeadline, Time.time + TurnFor(pl));
             MatchFlow.Log("Ludo", $"{FlowName(pl)} is back on their own turn" + (board.PendingSteps > 0 ? $" (rolled a {board.PendingSteps}, not moved yet)" : "") + " — turn timer restarted");
         }
         ServerPublishBoard();
@@ -463,12 +528,17 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         if (board.Seats > 2)
         {
             // Rule A: the best-placed player wins (tokens home, then progress; a full tie keeps seat order).
+            // QA 7 Dec: tokens out of the yard, then kills, then board position, then fewest missed turns (Ranking).
             var ranking = board.Ranking();
             matchOver = true;
             string topId = IdOfPl(ranking[0]);
             MatchFlow.SendResult(topId, "match time over — ranking " + string.Join(", ", ranking.ConvertAll(s =>
-                $"{FlowName(s)} {board.HomeCount(s)} home / {board.Progress(s)}")) + " (server board)", ServerBoardScore());
+                $"{FlowName(s)} {board.OutCount(s)} out / {board.Kills[s]} kills / progress {board.Progress(s)} / {board.Missed[s]} missed")) + " (server board)", ServerBoardScore());
             ApiAndRoomManager._instance.WinnerLossChallenge(topId);
+            int n = board.Seats;
+            int[] outs = new int[n], kills = new int[n], progress = new int[n], missed = new int[n];
+            for (int s = 0; s < n; s++) { outs[s] = board.OutCount(s); kills[s] = board.Kills[s]; progress[s] = board.Progress(s); missed[s] = board.Missed[s]; }
+            RpcTimeOverRanking(ranking.ToArray(), outs, kills, progress, missed);   // before RpcTimerEnded: the result reads it
             RpcTimerEnded(topId);
             return;
         }
@@ -492,6 +562,14 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             return "tokens home " + string.Join(" – ", parts);
         }
         return $"tokens home {FlowName(creatorPl)} {board.HomeCount(creatorPl)} – {board.HomeCount(1 - creatorPl)} {FlowName(1 - creatorPl)}";
+    }
+
+    /// <summary>3-4 seats, time over: the server's ranking (seats best first) and each seat's numbers behind it, for
+    /// the result (LudoFourPlayerResult). Sent just before RpcTimerEnded.</summary>
+    [ClientRpc]
+    void RpcTimeOverRanking(int[] order, int[] outs, int[] kills, int[] progress, int[] missed)
+    {
+        LudoFourPlayerResult.SetTimeOver(order, outs, kills, progress, missed);
     }
 
     [ClientRpc]
@@ -521,7 +599,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         {
             int othersPlaying = 0;
             foreach (var seat in seatList) if (seat.playerId != winnerId && seat.state == SeatPlaying) othersPlaying++;
-            LudoFourPlayerResult.Show(winnerId, othersPlaying == 0 ? "Last player at the table" : "All 4 tokens home");
+            LudoFourPlayerResult.Show(winnerId, othersPlaying == 0 ? LudoFourPlayerResult.LastAtTable : LudoFourPlayerResult.FirstHome);
             return;
         }
         NetworkGameManager.Instance.CmdPlayerFinished(true, winnerId);
@@ -533,7 +611,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // once, when one seat is left playing (rule A: that seat wins) or someone gets all 4 tokens home.
 
     public const int SeatPlaying = 0, SeatFinished = 1, SeatLeft = 2, SeatAbandoned = 3;
-    /// <summary>Out for reconnecting too often (<see cref="SeatReconnectLimit"/>); SeatAbandoned is the 30 s drop.</summary>
+    /// <summary>Out for disconnecting too often (<see cref="SeatDisconnectLimit"/>); SeatAbandoned is the 30 s drop.</summary>
     public const int SeatKicked = 4;
 
     /// <summary>The seat no longer plays: it left, dropped for too long, or reconnected too often.</summary>
@@ -558,7 +636,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
     // 30 s, the same as 2 players: QA asked for a player away longer than that to be out (29 Oct), after a day at 90 s.
     // A killed phone that takes longer to open again is out by the time MatchResume brings it back.
-    const float SeatDropGraceSeconds = 30f;
+    public const float SeatDropGraceSeconds = 30f;
 
     // A seat that never connects (QA 22 Oct: a phone that came in ~30 s late sat on a blank screen; one that never
     // comes kept the others waiting until the API stopped the server). Once the first player is in, the others have
@@ -569,9 +647,15 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
     bool JoinWindowOver => MatchSeats.Active && firstJoinAt >= 0 && MatchSeats.Current.ConnectedCount >= 2 &&
                            Time.realtimeSinceStartup - firstJoinAt > JoinWindowSeconds;
-    const int SeatReconnectLimit = 5;         // same limit as the 2-player reconnect rule
+    // QA 7 Dec (Ludo 4P): "Each player is allowed to disconnect only once. 2nd time disconnect = game lost with too
+    // many disconnections message. Game will continue with the remaining 3 players." It was 5 reconnects. A time away
+    // is a drop the transport saw, or a phone silent for SilentSeconds (ServerWatchSilence) - one count per time away.
+    public const int SeatDisconnectLimit = 2;
+    const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
     readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
-    readonly Dictionary<int, int> seatReconnects = new Dictionary<int, int>();
+    readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();
+    readonly HashSet<int> seatAway = new HashSet<int>();
+    readonly Dictionary<int, float> seatHeardSince = new Dictionary<int, float>();
     readonly HashSet<int> seatFirstSeen = new HashSet<int>();
     bool boardStarted;
 
@@ -612,47 +696,104 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     [Server]
     void ServerSeatBack(int seat)
     {
-        if (seatDropTimers.TryGetValue(seat, out Coroutine timer) && timer != null) StopCoroutine(timer);
-        bool wasDropped = seatDropTimers.Remove(seat);
         ServerSetSeat(seat, connected: true);
         bool first = seatFirstSeen.Add(seat);   // before or after the start: either way not a reconnect
         if (firstJoinAt < 0) firstJoinAt = Time.realtimeSinceStartup;
         if (!boardStarted) return;
 
         // A seat's first connection is not a reconnect. Every phone's first one after the board started was counted
-        // as "reconnect 1, no drop seen" (QA 19 Oct), so the limit hit at the 4th real reconnect. A real one can also
-        // come with no drop seen (the old connection had not timed out yet), so only the first is skipped.
+        // as "reconnect 1, no drop seen" (QA 19 Oct), so the limit hit at the 4th real reconnect.
         if (first)
         {
             MatchFlow.Log("Ludo", $"{FlowName(seat)} connected");
             if (GameGUIController.insta != null && board != null) ServerPublishBoard();
             return;
         }
-        int n = seatReconnects.TryGetValue(seat, out int c) ? c + 1 : 1;
-        seatReconnects[seat] = n;
-        MatchFlow.Log("Ludo", $"{FlowName(seat)} is back (reconnect {n}{(wasDropped ? "" : ", no drop seen")})");
-        if (n >= SeatReconnectLimit)
-            ServerSeatGone(seat, SeatKicked, $"reconnected {n} times");
-        else if (GameGUIController.insta != null && board != null)
-            ServerPublishBoard();   // the returning phone asks for ReconnectGame and gets the server board
+        // A real reconnect can come with no drop seen (the old connection had not timed out yet): that time away counts.
+        if (!seatAway.Contains(seat) && !ServerSeatAway(seat, "reconnected, no drop seen")) return;
+        ServerSeatReturned(seat, "reconnected");
     }
 
     [Server]
     void ServerSeatDrop(int seat)
     {
         ServerSetSeat(seat, connected: false);
-        if (matchOver || board == null || seat >= board.Seats || board.State[seat] != LudoServerBoard.SeatState.Playing) return;
-        MatchFlow.Log("Ludo", $"{FlowName(seat)} dropped — seat kept for {SeatDropGraceSeconds:0} s");
+        seatHeardSince.Remove(seat);
+        if (seatAway.Contains(seat)) return;   // already away (went silent first): the same time away
+        ServerSeatAway(seat, "dropped");
+    }
+
+    /// <summary>Seat <paramref name="seat"/> is away (dropped or silent): one time away more. The 2nd loses the match
+    /// (SeatKicked); else the seat is kept for SeatDropGraceSeconds and its turns are played quickly meanwhile.
+    /// False when the seat is out.</summary>
+    [Server]
+    bool ServerSeatAway(int seat, string why)
+    {
+        if (matchOver || board == null || seat < 0 || seat >= board.Seats || board.State[seat] != LudoServerBoard.SeatState.Playing) return false;
+        if (!seatAway.Add(seat)) return true;
+        int n = seatDrops.TryGetValue(seat, out int c) ? c + 1 : 1;
+        seatDrops[seat] = n;
+        ServerSetSeat(seat, connected: false);
+        if (n >= SeatDisconnectLimit)
+        {
+            seatAway.Remove(seat);
+            ServerSeatGone(seat, SeatKicked, $"{why} — disconnection {n}, limit {SeatDisconnectLimit}: too many disconnections");
+            return false;
+        }
+        MatchFlow.Log("Ludo", $"{FlowName(seat)} {why} — disconnection {n} of {SeatDisconnectLimit - 1} allowed, seat kept for {SeatDropGraceSeconds:0} s");
         if (seatDropTimers.TryGetValue(seat, out Coroutine old) && old != null) StopCoroutine(old);
         seatDropTimers[seat] = StartCoroutine(SeatDropTimer(seat));
+        // Its turn now: played after AwayTurnSeconds, the others do not wait out a full turn.
+        if (board.Turn == seat && !passingTurn) turnDeadline = Mathf.Min(turnDeadline, Time.time + AwayTurnSeconds);
+        return true;
+    }
+
+    [Server]
+    void ServerSeatReturned(int seat, string why)
+    {
+        if (seatDropTimers.TryGetValue(seat, out Coroutine timer) && timer != null) StopCoroutine(timer);
+        seatDropTimers.Remove(seat);
+        if (!seatAway.Remove(seat)) return;
+        if (MatchSeats.Current.IsConnected(seat)) ServerSetSeat(seat, connected: true);
+        MatchFlow.Log("Ludo", $"{FlowName(seat)} is back ({why})");
+        if (board != null && board.Turn == seat && !passingTurn) turnDeadline = Mathf.Max(turnDeadline, Time.time + TurnSeconds);
+        if (GameGUIController.insta != null && board != null) ServerPublishBoard();   // the returning phone gets the server board
     }
 
     IEnumerator SeatDropTimer(int seat)
     {
         yield return new WaitForSecondsRealtime(SeatDropGraceSeconds);
         seatDropTimers.Remove(seat);
-        if (!MatchSeats.Current.IsConnected(seat))
+        if (seatAway.Remove(seat))
             ServerSeatGone(seat, SeatAbandoned, $"did not come back within {SeatDropGraceSeconds:0} s");
+    }
+
+    /// <summary>3-4 seats: a phone that stops talking (no network, app in the background) is away after SilentSeconds,
+    /// long before the transport drops it (~20 s) - QA 7 Dec: "when one player disconnects the other 3 are stuck and no
+    /// disconnection panel appears". It is back once heard steadily for BackSteadySeconds. Mirror's client pings every
+    /// 0.1 s; a phone loading a scene is not ready and is skipped.</summary>
+    [Server]
+    void ServerWatchSilence()
+    {
+        if (!MatchSeats.Active || board == null || matchOver) return;
+        foreach (var conn in NetworkServer.connections.Values)
+        {
+            if (conn == null || conn is LocalConnectionToClient || !conn.isReady || conn.identity == null) continue;
+            int seat = MatchSeats.Current.SeatOfConnection(conn.connectionId);
+            if (seat < 0 || seat >= board.Seats || board.State[seat] != LudoServerBoard.SeatState.Playing) continue;
+            float quiet = Time.time - conn.lastMessageTime;
+            if (quiet > SilentSeconds)
+            {
+                seatHeardSince.Remove(seat);
+                if (!seatAway.Contains(seat)) ServerSeatAway(seat, $"silent {quiet:0} s");
+            }
+            else if (seatAway.Contains(seat))
+            {
+                if (quiet >= 1f) { seatHeardSince.Remove(seat); continue; }
+                if (!seatHeardSince.TryGetValue(seat, out float since)) { seatHeardSince[seat] = Time.time; continue; }
+                if (Time.time - since >= BackSteadySeconds) { seatHeardSince.Remove(seat); ServerSeatReturned(seat, "network back"); }
+            }
+        }
     }
 
     /// <summary>Seat <paramref name="seat"/> is out of the match: its tokens go home, its turns are skipped, the others

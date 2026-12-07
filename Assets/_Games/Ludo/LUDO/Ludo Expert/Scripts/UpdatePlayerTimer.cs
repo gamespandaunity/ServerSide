@@ -49,6 +49,10 @@ public class UpdatePlayerTimer : MonoBehaviour
     public void restartTimer()
     {
         paused = false;
+        // The bar's Image is taken in Start/OnEnable: a bar that never ran (always on the match server, where this threw
+        // inside OnServerAddPlayer / CmdSetPauseState and cut those handlers short) has none yet.
+        if (timer == null) timer = GetComponent<Image>();
+        if (timer == null) return;
         timer.fillAmount = 1.0f;
     }
 
