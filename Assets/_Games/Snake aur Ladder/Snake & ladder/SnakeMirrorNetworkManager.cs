@@ -28,7 +28,11 @@ namespace Snake_Ladder
         [SyncVar]
         private bool isTimerRunning = false;
 
-        private float timerDuration = 10f;
+        /// <summary>Seconds a player has to roll: the same as the app's SnakeMirrorNetworkManager.TurnSeconds. Owner 7 Dec
+        /// ("snake ma timer 15 second rakhna chaiya"): 15 s (it was 10 here while the app counted 5, so the ring emptied,
+        /// jumped back on the server's next sample and ran again - QA 7 Dec: "timer ... jerks to start again").</summary>
+        public const float TurnSeconds = 15f;
+        private float timerDuration = TurnSeconds;
         // Events
         public event System.Action Connected;
         public event System.Action OnRoomJoined;
@@ -92,7 +96,19 @@ namespace Snake_Ladder
         private Coroutine countdownCoroutine;
 
         // 10 minutes for 2 players; a table of 3-4 gets 20 (QA 21 Oct: 10 minutes was too short for 4 players).
-        static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? 20 * 60 : 10 * 60;
+        static int MatchSeconds => TestMatchSeconds > 0 ? TestMatchSeconds
+                                 : MatchSeats.Active && MatchSeats.Current.Count > 2 ? 20 * 60 : 10 * 60;
+
+        /// <summary>Local tests only: SnakeMatchSeconds in the container's environment shortens the match clock (to see the
+        /// time-over result without playing 10 minutes). Never set by the backend.</summary>
+        static int TestMatchSeconds
+        {
+            get
+            {
+                try { return int.TryParse(System.Environment.GetEnvironmentVariable("SnakeMatchSeconds"), out int s) ? s : 0; }
+                catch (System.Exception) { return 0; }
+            }
+        }
 
         // The API stops a match server 25 minutes after it started, result or not. Waiting for the seats and the pauses
         // below come on top of the clock, so it could still be running then (as 4-player Ludo's did, QA 22 Oct: board
@@ -143,6 +159,14 @@ namespace Snake_Ladder
                 int leader = seatRules.Leader();
                 MatchFlow.Log("Snake & Ladder", $"match clock ran out — {FlowWho(leader)} is furthest ahead (square {(leader >= 0 ? seatRules.Square[leader] : 0)})");
                 if (leader >= 0) { ServerSubmitWinner(MatchSeats.Current.IdOf(leader)); yield break; }
+            }
+            else if (!IsMultiSeatTable && GameControllerNew.instance != null)
+            {
+                // QA 7 Dec ("if the time is over and no one has won. it should rank the players"): 2 players too - the
+                // token further ahead wins; the same square is a draw. The phones say why on the result.
+                int a = GameControllerNew.instance.PlayerSquare(0), b = GameControllerNew.instance.PlayerSquare(1);
+                MatchFlow.Log("Snake & Ladder", $"match clock ran out — {FlowWho(0)} on {a}, {FlowWho(1)} on {b}");
+                if (a != b && ServerDeclareWinnerByIndex(a > b ? 0 : 1)) yield break;
             }
             Debug.Log("[SnakeServerResult] Timer ended: server declared a draw.");
             MatchFlow.Log("Snake & Ladder", "match clock ran out — draw");
@@ -439,7 +463,8 @@ namespace Snake_Ladder
             if (IsMultiSeatTable)
                 return node != null && node == gc.EndNode ? "reached 100"
                      : remainingTime <= 0 ? "furthest ahead at time-out" : "last player still playing";
-            return node != null && node == gc.EndNode ? "reached 100" : "opponent forfeited";
+            return node != null && node == gc.EndNode ? "reached 100"
+                 : remainingTime <= 0 ? "further ahead at time-out" : "opponent forfeited";
         }
 
         public bool RequestLocalForfeit()
@@ -905,24 +930,7 @@ namespace Snake_Ladder
                 if (currentTimer <= 0)
                 {
                     Debug.Log($"⏰ [Server] Player {currentTurnPlayerNumber + 1}'s time is up!");
-                    MatchFlow.Log("Snake & Ladder", $"turn timer ran out for {FlowWho(currentTurnPlayerNumber)} — turn skipped, no roll");
-                    if (IsMultiSeatTable)
-                    {
-                        ServerTurnMissed();
-                        return;
-                    }
-
-                    // ✅ Switch turn
-                    currentTurnPlayerNumber = currentTurnPlayerNumber == 0 ? 1 : 0;
-
-                    Debug.Log($"🔄 [Server] Switching to Player {currentTurnPlayerNumber + 1}");
-                    MatchFlow.Log("Snake & Ladder", $"turn → {FlowWho(currentTurnPlayerNumber)}");
-
-                    // ✅ Reset timer for next player
-                    currentTimer = timerDuration;
-
-                    // ✅ Notify all clients
-                    RpcNotifyFirstTurn(currentTurnPlayerNumber);
+                    ServerAutoRoll();
                 }
             }
         }
@@ -1557,11 +1565,19 @@ namespace Snake_Ladder
             }
 
             // The caller cannot select which token moves.
-            playerID = authoritativePlayerId;
-            diceNumber = UnityEngine.Random.Range(1, 7);
+            ServerRoll(playerIndex, authoritativePlayerId, auto: false);
+        }
+
+        /// <summary>Server: rolls the die for <paramref name="playerIndex"/> and walks their token, the same for a tap and
+        /// for a turn whose time ran out (<paramref name="auto"/>).</summary>
+        [Server]
+        void ServerRoll(int playerIndex, string playerID, bool auto)
+        {
+            int diceNumber = UnityEngine.Random.Range(1, 7);
             serverMoveInProgress = true;
             if (IsMultiSeatTable && seatRules != null) seatRules.Rolled(playerIndex);
-            Debug.Log($"[SnakeServerResult] Server rolled {diceNumber} for Player {playerIndex + 1}.");
+            Debug.Log($"[SnakeServerResult] Server rolled {diceNumber} for Player {playerIndex + 1}{(auto ? " (auto: turn time ran out)" : "")}.");
+            if (auto) MatchFlow.Log("Snake & Ladder", $"turn timer ran out for {FlowWho(playerIndex)} — auto roll {diceNumber}");
 
             // Stop server timer while move animation is in progress to prevent double-turn
             if (isTimerRunning)
@@ -1570,6 +1586,31 @@ namespace Snake_Ladder
             RollDiceNetwork(playerID, diceNumber);
 
             StartCoroutine(GameControllerNew.instance.MovePlayer(playerID, diceNumber));
+        }
+
+        // QA 7 Dec ("If a player misses his turn dice should auto roll and bead should move automatically"; "After skipping
+        // 2 to 3 turns ... you lose because you have miss multiple turns, turns must be auto play"): a turn whose time runs
+        // out is rolled by the server, as if the player had tapped. Nobody is put out for missed turns any more. A seat
+        // that has dropped is still skipped (its 30 s grace runs); a 2-player turn clock is held while a player is away.
+        [Server]
+        void ServerAutoRoll()
+        {
+            int seat = currentTurnPlayerNumber;
+            string id = IsMultiSeatTable ? MatchSeats.Current.IdOf(seat)
+                      : NetworkGameManager.Instance == null ? null
+                      : seat == 0 ? NetworkGameManager.Instance.creatorData?.playerId
+                      : NetworkGameManager.Instance.joinerData?.playerId;
+            if (serverResultDeclared || serverMoveInProgress || !gameInProgress || string.IsNullOrEmpty(id))
+            {
+                MatchFlow.Log("Snake & Ladder", $"turn timer ran out for {FlowWho(seat)} — no auto roll (player unknown or a move is on)");
+                if (IsMultiSeatTable) { ServerPassSeatTurn(); return; }
+                currentTurnPlayerNumber = currentTurnPlayerNumber == 0 ? 1 : 0;
+                currentTimer = timerDuration;
+                MatchFlow.Log("Snake & Ladder", $"turn → {FlowWho(currentTurnPlayerNumber)}");
+                RpcNotifyFirstTurn(currentTurnPlayerNumber);
+                return;
+            }
+            ServerRoll(seat, id, auto: true);
         }
         [ClientRpc]
         public void RollDiceNetwork(string playernumber, int turnNumber)
@@ -1624,12 +1665,12 @@ namespace Snake_Ladder
 
         // ═══════════════════════ N-PLAYER SEATS (MaxPlayers 3–4, snake-ladder-4-player plan) ═══════════════════════
         // Seat = the deployment's Seats order (MatchSeats). One token per seat (player-1 prefab on even seats, player-2 on
-        // odd seats; phones tint seats 2–3), a random first seat, turns in seat order, 3 missed turns in a row = out,
-        // Leave = out and forfeit, a drop gets 30 s then out, 5 reconnects = out, the last seat playing wins, reaching
+        // odd seats; phones tint seats 2–3), a random first seat, turns in seat order, a turn whose time runs out is rolled by
+        // the server (QA 7 Dec), Leave = out and forfeit, a drop gets 30 s then out, a second drop = out (QA 7 Dec), the last seat playing wins, reaching
         // 100 wins, at time-out the furthest token wins. One result, through ServerSubmitWinner.
 
         public const int SeatPlaying = 0, SeatLeft = 1, SeatAbandoned = 2, SeatEliminated = 3;
-        /// <summary>Out for reconnecting too often (<see cref="SeatReconnectLimit"/>); SeatAbandoned is the 30 s drop.</summary>
+        /// <summary>Out for disconnecting too often (<see cref="SeatDisconnectLimit"/>); SeatAbandoned is the 30 s drop.</summary>
         public const int SeatKicked = 4;
 
         /// <summary>The seat no longer plays (left, away too long, out on missed turns, reconnected too often).</summary>
@@ -1654,12 +1695,16 @@ namespace Snake_Ladder
         bool IMultiSeatTable.IsMultiSeat => seatCount > 2;
 
         const float SeatDropGraceSeconds = 30f;
-        const int SeatReconnectLimit = 5;
+        /// <summary>The drop that puts a seat out (QA 7 Dec: "after first disconnection a player can join back within allowed
+        /// time. for 2nd time disconnection he is considered lost"; "Still allowing players to disconnect/reconnect more
+        /// times"). Was 5 reconnects.</summary>
+        public const int SeatDisconnectLimit = 2;
         readonly HashSet<int> seatFirstSeen = new HashSet<int>();
         SnakeSeatRules seatRules;
         readonly GameObject[] seatTokens = new GameObject[4];
         readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
         readonly Dictionary<int, int> seatReconnects = new Dictionary<int, int>();
+        readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();
 
         public override void OnStartServer()
         {
@@ -1770,19 +1815,6 @@ namespace Snake_Ladder
             return fallback;
         }
 
-        [Server]
-        void ServerTurnMissed()
-        {
-            if (seatRules == null) return;
-            int seat = currentTurnPlayerNumber;
-            if (seatRules.Miss(seat))
-            {
-                ServerSeatOut(seat, SeatEliminated, $"missed {SnakeSeatRules.MissLimit} turns in a row", alreadyOut: true);
-                return;
-            }
-            ServerPassSeatTurn();
-        }
-
         /// <summary>Seat <paramref name="seat"/> is out: its token leaves the board, its turns are skipped, the others
         /// play on. The last seat still playing wins.</summary>
         [Server]
@@ -1834,20 +1866,35 @@ namespace Snake_Ladder
             int n = seatReconnects.TryGetValue(seat, out int c) ? c + 1 : 1;
             seatReconnects[seat] = n;
             MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} is back (reconnect {n}{(wasDropped ? "" : ", no drop seen")})");
-            if (n >= SeatReconnectLimit) ServerSeatOut(seat, SeatKicked, $"reconnected {n} times");
+            // A reconnect without a drop seen is a drop all the same (the old connection was not yet timed out).
+            if (!wasDropped && CountSeatDrop(seat) >= SeatDisconnectLimit)
+                ServerSeatOut(seat, SeatKicked, $"disconnected {SeatDisconnectLimit} times");
         }
 
         public void ServerSeatDisconnected(int seat)
         {
             ServerSetSeat(seat, connected: false);
             if (serverResultDeclared || seatRules == null || !seatRules.IsPlaying(seat)) return;
-            MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} dropped — seat kept for {SeatDropGraceSeconds:0} s");
+            int drops = CountSeatDrop(seat);
+            if (drops >= SeatDisconnectLimit)
+            {
+                ServerSeatOut(seat, SeatKicked, $"dropped for the {drops}th time (limit {SeatDisconnectLimit})");
+                return;
+            }
+            MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} dropped ({drops} of {SeatDisconnectLimit - 1} allowed) — seat kept for {SeatDropGraceSeconds:0} s");
             if (seatDropTimers.TryGetValue(seat, out Coroutine old) && old != null) StopCoroutine(old);
             seatDropTimers[seat] = StartCoroutine(SeatDropTimer(seat));
             if (currentTurnPlayerNumber == seat && !serverMoveInProgress) ServerPassSeatTurn();
         }
 
         public void ServerSeatLeft(int seat, string why) => ServerSeatOut(seat, SeatLeft, why);
+
+        int CountSeatDrop(int seat)
+        {
+            int n = seatDrops.TryGetValue(seat, out int c) ? c + 1 : 1;
+            seatDrops[seat] = n;
+            return n;
+        }
 
         IEnumerator SeatDropTimer(int seat)
         {
@@ -1883,7 +1930,7 @@ namespace Snake_Ladder
                     state = info.playerId == winnerId ? "winner"
                           : info.state == SeatLeft ? "left"
                           : info.state == SeatAbandoned ? "disconnected"
-                          : info.state == SeatKicked ? "removed (reconnects)"
+                          : info.state == SeatKicked ? "lost (too many disconnections)"
                           : info.state == SeatEliminated ? "out (missed turns)" : "playing",
                 }, square, gone));
             }

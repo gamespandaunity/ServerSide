@@ -1835,6 +1835,9 @@ namespace Snake_Ladder
 
         public Node SeatNode(int seat) => seat >= 0 && seat < seatNodes.Length ? seatNodes[seat] : null;
 
+        /// <summary>Square of a 2-player token (0: creator, 1: joiner).</summary>
+        public int PlayerSquare(int player) => SquareOf(player == 0 ? CurrentNodePlayer1 : CurrentNodePlayer2);
+
         /// <summary>Square number of a node: steps from the start (start = 0, home = 100).</summary>
         int SquareOf(Node node)
         {

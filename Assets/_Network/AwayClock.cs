@@ -40,8 +40,9 @@ public static class AwayClock
     public static float SecondsLeft => Running ? Mathf.Max(0f, deadline - Time.realtimeSinceStartup) : -1f;
 
     /// <summary>The time away that loses the match: the 5th, Snooker included (QA 5 Nov: "Disconnection limit must be
-    /// 5 time not 7"; Snooker used to allow 7).</summary>
-    public const int Limit = 5;
+    /// 5 time not 7"; Snooker used to allow 7). Snake &amp; Ladder: the 2nd (QA 7 Dec: "after first disconnection a player
+    /// can join back within allowed time. for 2nd time disconnection he is considered lost").</summary>
+    public static int Limit => SceneManager.GetActiveScene().name == "SnakeMultiplayer" ? 2 : 5;
 
     static bool Applies()
     {
