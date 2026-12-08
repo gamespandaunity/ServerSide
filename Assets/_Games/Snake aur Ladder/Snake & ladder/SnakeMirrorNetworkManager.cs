@@ -257,6 +257,9 @@ namespace Snake_Ladder
                 return false;
             }
 
+            // QA 8 Dec (4 players: no result when a player reached 100, then the table stuck): on 3-4 seats the index is the
+            // seat, not creator (0) / joiner (1). Seats 2-3 got an empty winner and the result was refused.
+            if (IsMultiSeatTable) return ServerSubmitWinner(MatchSeats.Current.IdOf(playerIndex));
             return ServerDeclareWinnerByIndex(playerIndex);
         }
 
@@ -1585,6 +1588,10 @@ namespace Snake_Ladder
 
             RollDiceNetwork(playerID, diceNumber);
 
+            // QA 8 Dec ("the turn timer is still 17 s"): the turn is 15 s, but a turn that ran out still waited the 2 s dice
+            // pause before the token moved - 17 s from the start of the turn to the move. An automatic roll now moves
+            // after a short pause (the dice still shows its face), so the turn ends at about 15 s.
+            GameControllerNew.instance.NextMovePause = auto ? GameControllerNew.AutoRollMovePause : GameControllerNew.DiceMovePause;
             StartCoroutine(GameControllerNew.instance.MovePlayer(playerID, diceNumber));
         }
 

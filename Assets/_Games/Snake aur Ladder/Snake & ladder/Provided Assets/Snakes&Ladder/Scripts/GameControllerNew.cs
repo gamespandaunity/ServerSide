@@ -906,6 +906,20 @@ namespace Snake_Ladder
 
         }
         // ========== MOVEMENT ==========
+        /// <summary>Server: seconds between a roll and the token's first step (the dice animation plays meanwhile).</summary>
+        public const float DiceMovePause = 2f;
+        /// <summary>Server: the same after an automatic roll (QA 8 Dec: the turn ran 17 s with the full pause).</summary>
+        public const float AutoRollMovePause = 0.7f;
+        /// <summary>Server: the pause for the next move (SnakeMirrorNetworkManager.ServerRoll sets it).</summary>
+        [NonSerialized] public float NextMovePause = DiceMovePause;
+
+        float TakeMovePause()
+        {
+            float pause = NextMovePause;
+            NextMovePause = DiceMovePause;
+            return pause;
+        }
+
         public IEnumerator MovePlayer(string playerNum, int turnNumber)
         {
             if (SnakeMirrorNetworkManager.IsMultiSeatTable)
@@ -913,7 +927,7 @@ namespace Snake_Ladder
                 yield return StartCoroutine(MoveSeatToken(playerNum, turnNumber));
                 yield break;
             }
-            yield return new WaitForSeconds(2f);
+            yield return new WaitForSeconds(TakeMovePause());
             Debug.Log("PLayerNum" + playerNum);
             Debug.Log($"🏃 Moving Player {playerNum}: {turnNumber} steps");
 
@@ -1895,7 +1909,7 @@ namespace Snake_Ladder
         /// the next seat's turn. Reaching 100 ends the match.</summary>
         IEnumerator MoveSeatToken(string playerId, int roll)
         {
-            yield return new WaitForSeconds(2f);
+            yield return new WaitForSeconds(TakeMovePause());
             int seat = MatchSeats.Current.SeatOf(playerId);
             Transform token = seat >= 0 ? seatTokenTransforms[seat] : null;
             Node node = SeatNode(seat);
@@ -1934,7 +1948,11 @@ namespace Snake_Ladder
                     SnakeMirrorNetworkManager.Instance.ServerSeatMoved(seat, SquareOf(landed));
                     MatchFlow.Log("Snake & Ladder", $"{MatchFlow.Who(playerId)} reached 100!");
                     SnakeMirrorNetworkManager.Instance.ServerCompleteMove();
-                    SnakeMirrorNetworkManager.Instance.ServerDeclareBoardWinner(playerId);
+                    // QA 8 Dec (4 players: stuck one turn after a player reached 100): the finish was refused and nothing
+                    // passed the turn. ServerDeclareBoardWinner now names the seat's player; should it still refuse,
+                    // the table plays on rather than freezing.
+                    if (!SnakeMirrorNetworkManager.Instance.ServerDeclareBoardWinner(playerId))
+                        SnakeMirrorNetworkManager.Instance.ServerPassSeatTurn();
                     return;
                 }
                 SeatTransition(seat, playerId, token);
