@@ -482,7 +482,7 @@ namespace Snake_Ladder
             // Environment setup
             if (!isOnline)
             {
-                Environment = AllEnvironments[UnityEngine.Random.Range(0, AllEnvironments.Count)];
+                Environment = AllEnvironments[OnlyBoardIndex(AllEnvironments)];
                 EnvironmentImage.sprite = Environment.environmentSprite;
             }
 
@@ -1575,6 +1575,14 @@ namespace Snake_Ladder
         }
 
         // ========== SET ENVIRONMENT ==========
+        /// <summary>Owner, 9 Dec: Snake & Ladder shows only the new GP-208 board ("Environment 3") in every mode.
+        /// A random board only if that one is missing.</summary>
+        public static int OnlyBoardIndex(List<SnakesAndLadders> boards)
+        {
+            int i = boards.FindIndex(b => b != null && b.name == "Environment 3");
+            return i >= 0 ? i : UnityEngine.Random.Range(0, boards.Count);
+        }
+
         public void SetEnvironment(int randomIndex)
         {
             Debug.Log($"🎨 Setting Environment randomIndex: {randomIndex}");

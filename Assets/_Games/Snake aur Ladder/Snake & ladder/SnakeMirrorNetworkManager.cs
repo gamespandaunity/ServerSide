@@ -1408,10 +1408,7 @@ namespace Snake_Ladder
             yield return new WaitForSeconds(0.3f);
 
             // Set random environment
-            int randomEnvIndex = UnityEngine.Random.Range(
-                0,
-                Snake_Ladder.GameControllerNew.instance.AllEnvironments.Count
-            );
+            int randomEnvIndex = Snake_Ladder.GameControllerNew.OnlyBoardIndex(Snake_Ladder.GameControllerNew.instance.AllEnvironments);
             currentEnvironmentIndex = randomEnvIndex;
             Debug.Log($"🌍 [Server] Setting environment index: {randomEnvIndex}");
             RpcSetEnvironment(randomEnvIndex);
