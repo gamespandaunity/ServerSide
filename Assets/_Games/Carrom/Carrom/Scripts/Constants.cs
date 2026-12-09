@@ -6,7 +6,9 @@ namespace BEKStudio{
     public class Constants{
 
         public static int DEFAULT_COIN = 1000;
-        public static float PLAY_TIME_FOR_PLAYER = 25;
+        // 10 seconds a turn, the same against the computer and online (owner, 4 Dec 3:33 PM; Raza's list, 2 Dec:
+        // turn times halved). It was 20 (24 Nov, Tabish's GP-96) and before that 25.
+        public static float PLAY_TIME_FOR_PLAYER = 10;
 
         public static int ROOM_LONDON_ENTRY_PRICE = 250;
         public static int ROOM_PARIS_ENTRY_PRICE = 500;

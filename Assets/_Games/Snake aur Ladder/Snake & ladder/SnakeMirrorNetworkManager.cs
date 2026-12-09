@@ -31,7 +31,7 @@ namespace Snake_Ladder
         /// <summary>Seconds a player has to roll: the same as the app's SnakeMirrorNetworkManager.TurnSeconds. Owner 7 Dec
         /// ("snake ma timer 15 second rakhna chaiya"): 15 s (it was 10 here while the app counted 5, so the ring emptied,
         /// jumped back on the server's next sample and ran again - QA 7 Dec: "timer ... jerks to start again").</summary>
-        public const float TurnSeconds = 15f;
+        public const float TurnSeconds = 5f;   // owner via Mohsin, 4 Dec (turn times halved); the owner confirmed Mohsin's values on 9 Dec
         private float timerDuration = TurnSeconds;
         // Events
         public event System.Action Connected;

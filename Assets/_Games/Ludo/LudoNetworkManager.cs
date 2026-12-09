@@ -206,7 +206,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // The phone's own turn bar is 10 s (LudoGame.GameManager.playerTime; owner, 4 Dec: turn times halved); the server
     // waits a little longer and then plays the turn itself (ServerAutoPlay). It was 24 against that 10 s bar - the
     // "turn change takes long / looks stuck" of QA 7 Dec (Ludo 4P): 14 s of a full board doing nothing.
-    const float TurnSeconds = 11f;
+    const float TurnSeconds = 12f;   // Mohsin, 4 Dec (bar 10 s); the owner confirmed Mohsin's values on 9 Dec
     // A seat that is away (dropped, or silent - ServerWatchSilence) gets its turns played after this, not after a full
     // turn: QA 7 Dec, "when one player disconnects the other 3 are stuck".
     const float AwayTurnSeconds = 2f;

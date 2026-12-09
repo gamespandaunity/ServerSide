@@ -20,6 +20,12 @@ namespace Twelve
         [Header("Countdown time in seconds")]
         public float roundTime = 5.0f;
 
+        /// <summary>Seconds a turn lasts, online and against the computer (Awake sets roundTime; the scenes still hold
+        /// the old 15). Owner, 4 Dec 3:33 PM (Raza's list, 2 Dec: turn times halved): 8 s.</summary>
+        public const float TurnSeconds = 8f;
+
+        void Awake() => roundTime = TurnSeconds;
+
         public float remainValue;
         float timer;
         float currentTime;
