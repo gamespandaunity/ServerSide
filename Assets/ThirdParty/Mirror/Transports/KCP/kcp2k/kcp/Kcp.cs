@@ -14,6 +14,11 @@ namespace kcp2k
         public const int RTO_MIN = 100;            // normal min rto
         public const int RTO_DEF = 200;            // default RTO
         public const int RTO_MAX = 60000;          // maximum RTO
+        // GamesPanda QA 9 Dec (Snake 4P, "the turn reaches a player who reconnects ~7 s after the others"): a resend's wait
+        // grew 1.5x per try with no limit, so after a phone's network was gone ~20 s the server's next resend came ~7 s
+        // after the phone was back. Capped at 1 s: the backlog reaches a returning phone within a second. 40 tries
+        // (MaxRetransmit) still take ~36 s, longer than the 20 s timeout, so a drop still ends at 20 s as before.
+        public const int RESEND_WAIT_MAX = 1000;
         public const int CMD_PUSH = 81;            // cmd: push data
         public const int CMD_ACK  = 82;            // cmd: ack
         public const int CMD_WASK = 83;            // cmd: window probe (ask)
@@ -867,6 +872,7 @@ namespace kcp2k
                         int step = (nodelay < 2) ? segment.rto : rx_rto;
                         segment.rto += step / 2;
                     }
+                    if (segment.rto > RESEND_WAIT_MAX) segment.rto = Math.Max(RESEND_WAIT_MAX, rx_rto);
                     segment.resendts = current + (uint)segment.rto;
                     lost = true;
                 }

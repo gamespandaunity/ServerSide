@@ -1866,14 +1866,39 @@ namespace Snake_Ladder
         }
 
         /// <summary>Server: every token on the start square when the match begins.</summary>
+        /// <summary>Local tests only: SnakeTestStartSquare in the container's environment starts every token on that square
+        /// (to test reaching 100 without a 30-minute game). Never set by the backend.</summary>
+        static int TestStartSquare
+        {
+            get
+            {
+                try { return int.TryParse(System.Environment.GetEnvironmentVariable("SnakeTestStartSquare"), out int s) ? Mathf.Clamp(s, 1, 99) : 0; }
+                catch (Exception) { return 0; }
+            }
+        }
+
+        Node TestStartNode()
+        {
+            Node node = StartingNode;
+            for (int i = 1; i < TestStartSquare && node != null && node != EndNode; i++)
+            {
+                Node next = node.GetNextNode();
+                if (next == null) break;
+                node = next;
+            }
+            return node ?? StartingNode;
+        }
+
         public void ServerPlaceSeatTokensAtStart()
         {
+            Node start = TestStartSquare > 0 ? TestStartNode() : StartingNode;
             for (int s = 0; s < seatTokenTransforms.Length; s++)
             {
                 if (seatTokenTransforms[s] == null) continue;
-                seatNodes[s] = StartingNode;
+                seatNodes[s] = start;
+                if (start != StartingNode) SnakeMirrorNetworkManager.Instance.ServerSeatMoved(s, SquareOf(start));
                 var t = seatTokenTransforms[s];
-                t.position = new Vector3(StartingNode.transform.position.x, StartingNode.transform.position.y, t.position.z);
+                t.position = new Vector3(start.transform.position.x, start.transform.position.y, t.position.z);
             }
             ServerLayoutSeatTokens();
         }
