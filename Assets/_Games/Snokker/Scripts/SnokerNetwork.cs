@@ -429,11 +429,16 @@ public class SnokerNetwork : NetworkBehaviour
             _mainScript.resetCueBallToStart();
 
     }
+    /// <summary>
+    /// Seconds a player has to shoot. Must match the phones' SnokerNetwork.TurnSeconds. 13 s: owner, 11 Dec, "add another
+    /// three seconds to existing turn time" (10 s before that, 20 s until 4 Dec).
+    /// </summary>
+    public const float TurnSeconds = 13f;
     public void StartTurnTimer()
     {
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);
-        turnDuration = 10;   // 10 s turns (owner, 4 Dec 3:33 PM: turn times halved; the phones' SnokerNetwork.TurnSeconds). It was 20.
+        turnDuration = TurnSeconds;
         StickManager.instance.isTimerRunning = true;
         TimerCorotine = StartCoroutine(TurnTimer());
     }
@@ -485,7 +490,7 @@ public class SnokerNetwork : NetworkBehaviour
     }
     private void Update()
     {
-        float fillAmount = 1f - (StickManager.instance.turnTimer / 10f);   // the turn is 10 s (StartTurnTimer)
+        float fillAmount = 1f - (StickManager.instance.turnTimer / TurnSeconds);
         fillAmount = Mathf.Clamp01(fillAmount);
         if (_mainScript.playerOneTimer.gameObject.activeInHierarchy)
         {
