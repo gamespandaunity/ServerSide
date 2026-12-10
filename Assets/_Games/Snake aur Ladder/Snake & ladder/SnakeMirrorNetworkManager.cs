@@ -97,7 +97,7 @@ namespace Snake_Ladder
 
         // 10 minutes for 2 players; a table of 3-4 gets 20 (QA 21 Oct: 10 minutes was too short for 4 players).
         static int MatchSeconds => TestMatchSeconds > 0 ? TestMatchSeconds
-                                 : MatchSeats.Active && MatchSeats.Current.Count > 2 ? 20 * 60 : 10 * 60;
+                                 : MatchSeats.Active && MatchSeats.Current.Count > 2 ? 20 * 60 : AiSeat.MatchSeconds(10 * 60);
 
         /// <summary>Local tests only: SnakeMatchSeconds in the container's environment shortens the match clock (to see the
         /// time-over result without playing 10 minutes). Never set by the backend.</summary>
@@ -929,6 +929,7 @@ namespace Snake_Ladder
                 ServerNoteTurnTimerResumed();
 
                 currentTimer -= Time.deltaTime;
+                if (ServerAiTurn()) return;
 
                 if (currentTimer <= 0)
                 {
@@ -936,6 +937,21 @@ namespace Snake_Ladder
                     ServerAutoRoll();
                 }
             }
+        }
+
+        // The AI seat's turn (AiSeat): it rolls after a moment, as a person taps; the first turn a little later, the
+        // phone is still showing the board. The roll and the walk are the ones a phone's tap gets.
+        float aiRollsAfter = 3f;
+
+        /// <summary>The AI seat rolled (its turn, and its moment has come).</summary>
+        [Server]
+        bool ServerAiTurn()
+        {
+            if (!AiSeat.Active || serverMoveInProgress || serverResultDeclared || timerDuration - currentTimer < aiRollsAfter
+                || !TryResolvePlayerIndex(AiSeat.Id, out int ai) || ai != currentTurnPlayerNumber) return false;
+            aiRollsAfter = UnityEngine.Random.Range(0.8f, 2f);
+            ServerRoll(ai, AiSeat.Id, auto: false);
+            return true;
         }
 
         // Start timer once at game start
@@ -1214,6 +1230,8 @@ namespace Snake_Ladder
             }
             // ✅ Spawn network player object for this client
             SpawnNetworkPlayerForClient(sender, playerID);
+            // The player this server plays has no phone to ask for its token.
+            if (AiSeat.Active && !(networkPlayer1 && networkPlayer2)) SpawnNetworkPlayerForClient(null, AiSeat.Id);
 
             // QA 1 Dec: a player whose first request comes after the game started (it started without them) gets the
             // board and the turn now; the start-time Rpcs went out before this phone was in.
@@ -1305,10 +1323,12 @@ namespace Snake_Ladder
             }
         }
         // ========== SERVER - SPAWN NETWORK PLAYER ==========
+        static string ConnectionName(NetworkConnectionToClient connection) => connection == null ? "(AI seat)" : connection.connectionId.ToString();
+
         [Server]
         void SpawnNetworkPlayerForClient(NetworkConnectionToClient connection, string playerID)
         {
-            Debug.Log($"🎮 [Server] Spawning network player {playerID} for connection {connection.connectionId}");
+            Debug.Log($"🎮 [Server] Spawning network player {playerID} for connection {ConnectionName(connection)}");
 
             if (IsMultiSeatTable)
             {
@@ -1326,6 +1346,7 @@ namespace Snake_Ladder
                 // Assign to the client
                 NetworkServer.Spawn(playerObject);
                 playerObject.GetComponent<SnakePlayerRef>().playerID = playerID;
+                if (connection == null) playerObject.GetComponent<SnakePlayerRef>().PlayerName = AiSeat.Name;   // a phone sends its own
                 // Track spawned players
                 if (NetworkGameManager.Instance.creatorData.playerId == playerID)
                 {
@@ -1338,7 +1359,7 @@ namespace Snake_Ladder
                     GameControllerNew.instance.Player2Soldier = playerObject.transform;
 
                 }
-                Debug.Log($"✅ [Server] Network Player {playerID} spawned and assigned to connection {connection.connectionId}");
+                Debug.Log($"✅ [Server] Network Player {playerID} spawned and assigned to connection {ConnectionName(connection)}");
             }
             else
             {

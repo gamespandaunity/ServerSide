@@ -25,6 +25,9 @@ public class LudoServerBoard
     // (0/13/26/39 and 8/21/34/47), so it is the same set from every corner.
     static readonly HashSet<int> Safe = new HashSet<int> { 0, 8, 13, 21, 26, 34, 39, 47 };
 
+    /// <summary>A star or start square (nobody is captured there), in any player's own path index.</summary>
+    public static bool IsSafe(int square) => Safe.Contains(square);
+
     public enum SeatState { Playing, Finished, Left }
 
     /// <summary>Number of players on this board (2–4).</summary>

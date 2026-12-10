@@ -29,7 +29,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     private Coroutine countdownCoroutine;
 
     // 15 minutes for 2 players; a table of 3-4 gets 25 (QA 19 Oct: 15 minutes was too short for 4 players).
-    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? 25 * 60 : 15 * 60;
+    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? 25 * 60 : AiSeat.MatchSeconds(15 * 60);
 
     // The API stops a match server 25 minutes after it started (MatchServerApi), result or not. The clock must run out
     // before that, with time left to send the result (MatchServerApi.ResultDelaySeconds) - QA 22 Oct: a 4-player
@@ -157,7 +157,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         if (NetworkServer.active)
         {
             Debug.Log("🔄 Waiting for players to connect...");
-            this.DelayUntil(() => NetworkServer.connections.Count >= SeatCount || JoinWindowOver, () =>
+            this.DelayUntil(() => AiSeat.Connections >= SeatCount || JoinWindowOver, () =>
             {
 
                 Debug.Log($"✅ {NetworkServer.connections.Count} players connected, setting players...");
@@ -255,6 +255,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         turnDeadline = Time.time + TurnSeconds + 10f;   // first turn: the phones are still setting up
         if (turnClock != null) StopCoroutine(turnClock);
         turnClock = StartCoroutine(ServerTurnClock());
+        if (AiSeat.Active) StartCoroutine(ServerAiTurns());
         MatchFlow.Log("Ludo", $"server runs the board — {FlowPlayers()}, {FlowName(board.Turn)} starts");
     }
 
@@ -456,6 +457,41 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             // 2 players: the turn passes, as before.
             MatchFlow.Log("Ludo", $"turn timer ran out for {FlowName(board.Turn)}" + (board.PendingSteps > 0 ? $" (rolled a {board.PendingSteps}, no move)" : " (did not roll)"));
             ServerPassTurn(0f);
+        }
+    }
+
+    // The AI seat's pace: a person looks at the board first, then taps. Well inside TurnSeconds.
+    const float AiFirstTurnSeconds = 5f;   // the phone is still setting up the board
+    static float AiThinks => Random.Range(0.8f, 2f);
+
+    /// <summary>The server plays the AI seat (AiSeat): its roll, then LudoAi's move, through the same ServerRoll and
+    /// ServerMove a phone's taps reach. Held, like the turn clock, while the phone is away.</summary>
+    [Server]
+    IEnumerator ServerAiTurns()
+    {
+        int pl = IdOfPl(0) == AiSeat.Id ? 0 : 1;
+        bool waiting = false;   // act at actAt, this turn
+        float actAt = 0f;
+        yield return new WaitForSeconds(AiFirstTurnSeconds);
+        var wait = new WaitForSeconds(0.1f);
+        while (!matchOver)
+        {
+            yield return wait;
+            if (matchOver) yield break;
+            if (passingTurn || board.Turn != pl || TableShort() || AwayClock.Running) { waiting = false; continue; }
+            if (!waiting) { waiting = true; actAt = Time.time + AiThinks; continue; }
+            if (Time.time < actAt) continue;
+            if (board.PendingSteps == 0)
+            {
+                ServerRoll(pl, false);
+                actAt = Time.time + AfterDiceSeconds + Random.Range(0.2f, 1f);
+            }
+            else
+            {
+                int steps = board.PendingSteps;
+                ServerMove(pl, LudoAi.Choose(board, pl, steps), false);
+                actAt = Time.time + 0.4f + steps * MoveSecondsPerSquare + AiThinks;   // a roll again: after this move is shown
+            }
         }
     }
 

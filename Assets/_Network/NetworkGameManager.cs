@@ -400,7 +400,7 @@ public class NetworkGameManager : NetworkBehaviour
         if (!MirrorNetwork.hasJoinedGame || _serverMatchSettled || _disconnectWinnerDeclared || IsCasinoScene(scene)) return true;
 
         string winner = OtherPlayerId(ExplicitLeaverId);
-        if (string.IsNullOrEmpty(winner) && NetworkServer.connections.Count == 1) winner = ServerFindLoneRemainingPlayerId();
+        if (string.IsNullOrEmpty(winner) && AiSeat.Connections == 1) winner = ServerFindLoneRemainingPlayerId();
         if (string.IsNullOrEmpty(winner) && NetworkServer.connections.Count == 0 && _dropOrder.Count >= 2)
             winner = _dropOrder[_dropOrder.Count - 1];
 
@@ -1185,7 +1185,7 @@ public class NetworkGameManager : NetworkBehaviour
         // Only when BOTH players are here again. One player rejoining while the other is still gone used to cancel the
         // watch and forget who had left, so nothing settled (12 Beads 3277960b-c78b-1: Wasi's app was killed, Alex
         // blipped and reconnected, then left - the stakes stayed held).
-        if (NetworkServer.connections.Count < 2)
+        if (AiSeat.Connections < 2)
         {
             Debug.Log($"[Abandon][SERVER] {why}, but the opponent is still gone - the watch keeps running.");
             return;
@@ -1216,7 +1216,7 @@ public class NetworkGameManager : NetworkBehaviour
         while (Time.realtimeSinceStartup < until) yield return new WaitForSecondsRealtime(0.25f);
         // A phone that is reconnecting is reloading the game scene before its player is added: give it a little longer.
         float hold = until + AwayClock.ReconnectHoldSeconds;
-        while (Time.realtimeSinceStartup < hold && currentPlayerCount < 2 && NetworkServer.connections.Count > 1)
+        while (Time.realtimeSinceStartup < hold && currentPlayerCount < 2 && AiSeat.Connections > 1)
             yield return new WaitForSecondsRealtime(0.25f);
         _abandonWatchRoutine = null;
 
@@ -1264,12 +1264,12 @@ public class NetworkGameManager : NetworkBehaviour
         SetDisconnectWinner(winnerId, null, cause);
     }
 
-    /// <summary>The single still-connected player, or null when that is ambiguous.</summary>
+    /// <summary>The single still-connected player (the AI seat is always here), or null when that is ambiguous.</summary>
     [Server]
     private string ServerFindLoneRemainingPlayerId()
     {
-        string found = null;
-        int seen = 0;
+        string found = AiSeat.Active ? AiSeat.Id : null;
+        int seen = AiSeat.Active ? 1 : 0;
         foreach (NetworkConnectionToClient conn in NetworkServer.connections.Values)
         {
             if (conn == null || conn.identity == null) continue;

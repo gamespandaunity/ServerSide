@@ -41,10 +41,25 @@ public class MirrorPlayerPrefab : NetworkBehaviour
             return;
         }
 
+        // This server plays the other player: nobody may connect as them, and only one user plays against them.
+        string refused = AiSeat.Refuses(playerData.playerId);
+        if (refused != null)
+        {
+            Debug.LogError($"[AiSeat] conn={sender.connectionId} says it is {playerData.playerId} - {refused}, disconnecting.");
+            MatchFlow.Flag(MatchFlow.CurrentGame, playerData.playerId, "unknown_user", refused);
+            sender.Disconnect();
+            return;
+        }
+        AiSeat.Seat();
+
         string envCreatorId = NetworkGameManager.Instance.creatorUserId;
         bool isCreator;
 
-        if (!string.IsNullOrEmpty(envCreatorId))
+        if (AiSeat.Active)
+        {
+            isCreator = !AiSeat.IsCreator;
+        }
+        else if (!string.IsNullOrEmpty(envCreatorId))
         {
             // Edgegap production or manual local JSON: authoritative creator ID
             isCreator = playerData.playerId == envCreatorId;

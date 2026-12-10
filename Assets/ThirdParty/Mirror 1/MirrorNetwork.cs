@@ -339,9 +339,9 @@ public class MirrorNetwork : NetworkManager
                 // and the remaining player's "Waiting for opponent" timer is never told to stop.
                 // Restore the authoritative count (this re-triggers the OnChangePlayer resume chain)
                 // and explicitly broadcast a waiting-panel close as a belt-and-suspenders stop.
-                if (NetworkGameManager.Instance != null && numPlayers >= 2)
+                if (NetworkGameManager.Instance != null && AiSeat.Players(numPlayers) >= 2)
                 {
-                    NetworkGameManager.Instance.currentPlayerCount = numPlayers;
+                    NetworkGameManager.Instance.currentPlayerCount = AiSeat.Players(numPlayers);
                     NetworkGameManager.Instance.RpcShowWaitingPanel(false);
                 }
 
@@ -353,7 +353,7 @@ public class MirrorNetwork : NetworkManager
                     Debug.Log($"[Reconnect] {reconnectingPlayerId} is back after the match was decided; winner {decidedWinner}.");
                     NetworkGameManager.Instance.SetDisconnectWinner(decidedWinner, conn);
                 }
-                else if (numPlayers == 1)
+                else if (AiSeat.Players(numPlayers) == 1)
                 {
                     ApiAndRoomManager._instance.GetChallengeStatus(ApiAndRoomManager._instance.winLoseChallengeId, success =>
                     {
@@ -388,7 +388,7 @@ public class MirrorNetwork : NetworkManager
     public override void OnServerAddPlayer(NetworkConnectionToClient conn)
     {
         base.OnServerAddPlayer(conn);
-        NetworkGameManager.Instance.currentPlayerCount = numPlayers;
+        NetworkGameManager.Instance.currentPlayerCount = AiSeat.Players(numPlayers);
         // Teen Patti 5 / Poker 6 table: players come and go; the table scene opens with the first one and the table
         // (TableServer) seats each player from their ticket. None of the 2-player start below applies.
         if (TableEnv.IsTable)
@@ -405,9 +405,9 @@ public class MirrorNetwork : NetworkManager
         }
         NetworkGameManager.Instance.ServerCancelAbandonWatch("a player joined or rejoined");
         Debug.Log("Changing Scene~!" + numPlayers);
-        // 2 players, or every seat of a bigger table (MatchSeats).
+        // 2 players (one phone when the server plays the other: AiSeat), or every seat of a bigger table (MatchSeats).
         int needed = MatchSeats.Active ? MatchSeats.Current.Count : 2;
-        if (numPlayers == needed)
+        if (AiSeat.Players(numPlayers) == needed)
         {
             hasJoinedGame = true; // both players joined — reconnect logic now allowed
             NetworkGameManager.Instance.RpcShowWaitingPanel(false);
@@ -416,7 +416,7 @@ public class MirrorNetwork : NetworkManager
                 ? MatchSeats.Current.AllConnected
                 : !string.IsNullOrEmpty(NetworkGameManager.Instance.creatorData.playerId) && !string.IsNullOrEmpty(NetworkGameManager.Instance.joinerData.playerId), () =>
             {
-                NetworkGameManager.Instance?.RpcAnnouncePlayerJoined(conn.address, numPlayers);
+                NetworkGameManager.Instance?.RpcAnnouncePlayerJoined(conn.address, AiSeat.Players(numPlayers));
 
                 // Mark the session as PLAYED, from the server, once both players are actually in.
                 //
@@ -561,7 +561,7 @@ public class MirrorNetwork : NetworkManager
         base.OnServerConnect(conn);
 
         // A player is away and a connection arrives: they are coming back (the phone now reloads the game scene).
-        if (hasJoinedGame && !TableEnv.IsTable && !MatchSeats.Active && numPlayers < 2) AwayClock.ConnectionArrived();
+        if (hasJoinedGame && !TableEnv.IsTable && !MatchSeats.Active && AiSeat.Players(numPlayers) < 2) AwayClock.ConnectionArrived();
 
         // If someone connects, cancel any pending shutdown
         if (shutdownCoroutine != null)
@@ -700,7 +700,7 @@ public class MirrorNetwork : NetworkManager
             NetworkGameManager.Instance.RpcSendDisconnectType(conn, (int)currentDisconnectReason);
         numPlayers.Show("DisConnected");
 
-        NetworkGameManager.Instance.currentPlayerCount = numPlayers;
+        NetworkGameManager.Instance.currentPlayerCount = AiSeat.Players(numPlayers);
 
         // A player who drops and does not come back must still settle the match. NetworkGameManager
         // decides whether this particular disconnect qualifies and does nothing when it does not.
