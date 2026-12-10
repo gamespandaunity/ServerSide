@@ -914,6 +914,7 @@ namespace Snake_Ladder
                 nextSharedResultCheck = Time.unscaledTime + 0.25f;
                 ServerAdoptSharedDisconnectResult();
             }
+            if (isServer) ServerWatchSilence();
             if (isServer && isTimerRunning && gameInProgress)
             {
                 // Freeze the per-turn clock whenever a player has dropped — same reason the
@@ -1736,13 +1737,14 @@ namespace Snake_Ladder
         SnakeSeatRules seatRules;
         readonly GameObject[] seatTokens = new GameObject[4];
         readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
-        readonly Dictionary<int, int> seatReconnects = new Dictionary<int, int>();
         readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();
         // QA 9 Dec ("after the 30 s it says too many disconnections"; "players can still disconnect many times"): a seat
         // back for less than SeatShortStaySeconds that drops again is still the same disconnection - the phone's reconnect
         // loop can connect and lose the link several times on a bad network. Such a drop is not counted again, and the
         // 30 s grace runs on from the first drop instead of starting again (it used to restart on every drop).
-        const float SeatShortStaySeconds = 5f;
+        // 12 s (was 5): the phone's Wi-Fi often takes over from mobile data a few seconds after the network is back, and the
+        // connection has to be made once more (QA 10 Dec). The 30 s keep running from the first silence, so it buys no time.
+        const float SeatShortStaySeconds = 12f;
         readonly Dictionary<int, float> seatBackAt = new Dictionary<int, float>();
         readonly Dictionary<int, float> seatAwaySince = new Dictionary<int, float>();
 
@@ -1841,7 +1843,7 @@ namespace Snake_Ladder
             RpcNotifyFirstTurn(next);
         }
 
-        // The next seat still playing; a disconnected seat is skipped while another is connected (its 30 s grace runs).
+        // The next seat still playing; an away seat (dropped or silent) is skipped while another is here (its 30 s grace runs).
         int NextConnectedSeat()
         {
             int fallback = -1;
@@ -1849,7 +1851,7 @@ namespace Snake_Ladder
             {
                 int s = (seatRules.Turn + i) % seatRules.Seats;
                 if (!seatRules.IsPlaying(s)) continue;
-                if (MatchSeats.Current.IsConnected(s)) return s;
+                if (SeatHere(s)) return s;
                 if (fallback < 0) fallback = s;
             }
             return fallback;
@@ -1877,6 +1879,8 @@ namespace Snake_Ladder
             ServerSetSeat(seat, state: state);
             RpcSeatState(seat, state);
             MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} {why} — out ({seatRules.PlayingCount} still playing)");
+            // Its token is walking: that walk ends here with the token, so nothing else would pass the turn (10 Dec).
+            bool walking = GameControllerNew.instance != null && GameControllerNew.instance.StopSeatWalk(seat);
             if (seatTokens[seat] != null)
             {
                 GameControllerNew.instance.SetSeatToken(seat, null);
@@ -1891,91 +1895,166 @@ namespace Snake_Ladder
                 ServerSubmitWinner(MatchSeats.Current.IdOf(last));
                 return;
             }
-            if (hadTurn && !serverMoveInProgress) ServerPassSeatTurn();
+            if (walking || hadTurn && !serverMoveInProgress) ServerPassSeatTurn();
         }
+
+        // ── A seat's time away ──────────────────────────────────────────────────────────────────────────────────
+        // QA 10 Dec ("the game still allows players to disconnect multiple times"; "a player was disconnected for about
+        // 41 s and rejoined"): only a drop the transport saw was counted, and the transport gives a lost phone up after
+        // ~20 s. So a cut shorter than that was never counted, and the 30 s started ~20 s late (up to 50 s away). As on
+        // the 4-player Ludo table, a phone silent for SilentSeconds is away: one count per time away whichever way it
+        // was noticed (silence, the drop, a reconnect), and the 30 s run from the last thing heard from the phone.
+
+        const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
+        readonly HashSet<int> seatAway = new HashSet<int>();
+        readonly Dictionary<int, float> seatHeardSince = new Dictionary<int, float>();
+
+        bool SeatHere(int seat) => MatchSeats.Current.IsConnected(seat) && !seatAway.Contains(seat);
 
         // IMultiSeatTable: shared networking reports seat events here while the Snake scene runs.
         public void ServerSeatConnected(int seat)
         {
-            if (seatDropTimers.TryGetValue(seat, out Coroutine timer) && timer != null) StopCoroutine(timer);
-            bool wasDropped = seatDropTimers.Remove(seat);
             float now = Time.unscaledTime;
-            float prevBack = seatBackAt.TryGetValue(seat, out float pb) ? pb : -1f;
-            seatBackAt[seat] = now;
-            ServerSetSeat(seat, connected: true);
+            bool hadBack = seatBackAt.TryGetValue(seat, out float prevBack);
             bool first = seatFirstSeen.Add(seat);   // a seat's first connection is not a reconnect (QA 19-21 Oct)
-            if (!hasGameStarted || seatRules == null || !seatRules.IsPlaying(seat)) return;
-            if (first) return;
-            int n = seatReconnects.TryGetValue(seat, out int c) ? c + 1 : 1;
-            seatReconnects[seat] = n;
-            MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} is back (reconnect {n}{(wasDropped ? "" : ", no drop seen")})");
-            if (wasDropped) return;
-            // QA 9 Dec (i9 test): a phone whose network comes back connects several times within a second or two. A
-            // reconnect within SeatShortStaySeconds of its last connection is the same disconnection, not another one.
-            if (prevBack >= 0f && now - prevBack < SeatShortStaySeconds)
+            seatHeardSince.Remove(seat);
+            if (!hasGameStarted || seatRules == null || !seatRules.IsPlaying(seat) || first)
             {
-                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} connected again {now - prevBack:0.0} s after its last connection — the same disconnection");
+                ServerStopSeatGrace(seat);
+                seatAway.Remove(seat);
+                seatBackAt[seat] = now;
+                ServerSetSeat(seat, connected: true);
                 return;
             }
-            // A reconnect without a drop seen is a drop all the same (the old connection was not yet timed out).
-            seatAwaySince[seat] = now;
-            if (CountSeatDrop(seat) >= SeatDisconnectLimit)
-                ServerSeatOut(seat, SeatKicked, $"disconnected {SeatDisconnectLimit} times");
+            // A new connection with no silence or drop noticed before it is a time away all the same - unless the last one is
+            // under SeatShortStaySeconds old (a phone whose network comes back connects several times in a second or two).
+            if (!seatAway.Contains(seat))
+            {
+                if (hadBack && now - prevBack < SeatShortStaySeconds)
+                    MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} connected again {now - prevBack:0.0} s after its last connection — the same disconnection");
+                else if (!ServerSeatAway(seat, "came back on a new connection", 0f))
+                    return;
+            }
+            ServerSeatReturned(seat, "reconnected");
+            ServerSetSeat(seat, connected: true);
         }
 
         public void ServerSeatDisconnected(int seat)
         {
+            seatHeardSince.Remove(seat);
             ServerSetSeat(seat, connected: false);
             if (serverResultDeclared || seatRules == null || !seatRules.IsPlaying(seat)) return;
-            float now = Time.unscaledTime;
-            bool wasAway = seatAwaySince.TryGetValue(seat, out float awaySince);
-            float backAt = seatBackAt.TryGetValue(seat, out float b) ? b : -1f;
-            bool sameDrop = wasAway && backAt >= awaySince && now - backAt < SeatShortStaySeconds;
-            float grace = SeatDropGraceSeconds;
-            if (!hasGameStarted)
+            if (seatAway.Contains(seat))   // it went silent first: the same time away, its 30 s are running
             {
-                // QA 9 Dec (i9 test): drops while the phones are still joining are not counted (3 seats were put out
-                // at the start for connections that lasted a fraction of a second). The grace timer still runs.
-                if (!sameDrop) seatAwaySince[seat] = now;
-                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} dropped before the start — not counted");
+                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)}: connection closed (already away)");
+                return;
             }
-            else if (sameDrop)
-            {
-                grace = Mathf.Max(0f, SeatDropGraceSeconds - (now - awaySince));
-                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} dropped again {now - backAt:0.0} s after coming back — the same disconnection, {grace:0} s of its grace left");
-            }
-            else
-            {
-                seatAwaySince[seat] = now;
-                int drops = CountSeatDrop(seat);
-                if (drops >= SeatDisconnectLimit)
-                {
-                    ServerSeatOut(seat, SeatKicked, $"dropped for the {drops}th time (limit {SeatDisconnectLimit})");
-                    return;
-                }
-                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} dropped ({drops} of {SeatDisconnectLimit - 1} allowed) — seat kept for {SeatDropGraceSeconds:0} s");
-            }
-            if (seatDropTimers.TryGetValue(seat, out Coroutine old) && old != null) StopCoroutine(old);
-            seatDropTimers[seat] = StartCoroutine(SeatDropTimer(seat, grace));
-            if (currentTurnPlayerNumber == seat && !serverMoveInProgress) ServerPassSeatTurn();
+            ServerSeatAway(seat, "dropped", 0f);
         }
 
-        public void ServerSeatLeft(int seat, string why) => ServerSeatOut(seat, SeatLeft, why);
-
-        int CountSeatDrop(int seat)
+        /// <summary>Server: seat <paramref name="seat"/> is away, last heard <paramref name="quiet"/> seconds ago. Its 2nd time
+        /// away puts it out (false); else its turns are skipped and it has SeatDropGraceSeconds from then to come back.</summary>
+        [Server]
+        bool ServerSeatAway(int seat, string why, float quiet, bool counted = true)
         {
-            int n = seatDrops.TryGetValue(seat, out int c) ? c + 1 : 1;
-            seatDrops[seat] = n;
-            return n;
+            if (!seatAway.Add(seat)) return true;
+            float since = Time.unscaledTime - quiet;
+            // Away again within SeatShortStaySeconds of its return: still the same time away, and the same 30 s (9 Dec).
+            bool same = seatAwaySince.TryGetValue(seat, out float firstAway)
+                        && seatBackAt.TryGetValue(seat, out float backAt) && backAt >= firstAway && since - backAt < SeatShortStaySeconds;
+            if (!same) seatAwaySince[seat] = firstAway = since;
+            float grace = Mathf.Max(0f, SeatDropGraceSeconds - (Time.unscaledTime - firstAway));
+            ServerSetSeat(seat, connected: false);
+
+            if (!counted)
+                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} {why} — not counted, seat kept for {grace:0} s");
+            else if (same)
+                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} {why} again just after coming back — the same disconnection, {grace:0} s left");
+            else
+            {
+                int n = seatDrops.TryGetValue(seat, out int c) ? c + 1 : 1;
+                seatDrops[seat] = n;
+                if (n >= SeatDisconnectLimit)
+                {
+                    seatAway.Remove(seat);
+                    ServerStopSeatGrace(seat);
+                    ServerSeatOut(seat, SeatKicked, $"{why} — disconnection {n} (limit {SeatDisconnectLimit})");
+                    return false;
+                }
+                MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} {why} — disconnection {n} of {SeatDisconnectLimit - 1} allowed, seat kept for {grace:0} s");
+            }
+            ServerStopSeatGrace(seat);
+            seatDropTimers[seat] = StartCoroutine(SeatDropTimer(seat, grace));
+            if (currentTurnPlayerNumber == seat && !serverMoveInProgress) ServerPassSeatTurn();
+            return true;
+        }
+
+        [Server]
+        void ServerSeatReturned(int seat, string how)
+        {
+            ServerStopSeatGrace(seat);
+            seatHeardSince.Remove(seat);
+            seatBackAt[seat] = Time.unscaledTime;
+            if (!seatAway.Remove(seat)) return;
+            if (MatchSeats.Current.IsConnected(seat)) ServerSetSeat(seat, connected: true);
+            float away = seatAwaySince.TryGetValue(seat, out float since) ? Time.unscaledTime - since : 0f;
+            MatchFlow.Log("Snake & Ladder", $"{FlowWho(seat)} is back ({how}) after {away:0} s");
+            nextTimerSyncAt = 0f;
+        }
+
+        void ServerStopSeatGrace(int seat)
+        {
+            if (seatDropTimers.TryGetValue(seat, out Coroutine timer) && timer != null) StopCoroutine(timer);
+            seatDropTimers.Remove(seat);
         }
 
         IEnumerator SeatDropTimer(int seat, float seconds)
         {
             yield return new WaitForSecondsRealtime(seconds);
             seatDropTimers.Remove(seat);
-            if (!MatchSeats.Current.IsConnected(seat))
+            if (seatAway.Remove(seat))
                 ServerSeatOut(seat, SeatAbandoned, $"did not come back within {SeatDropGraceSeconds:0} s");
         }
+
+        /// <summary>Server, every frame: a seat's phone that stopped talking is away after SilentSeconds, and back once it is
+        /// heard steadily for BackSteadySeconds on the same connection. (The phone's Mirror pings many times a second; one
+        /// that is loading a scene is not ready and is skipped.)</summary>
+        [Server]
+        void ServerWatchSilence()
+        {
+            if (!MatchSeats.Active || !hasGameStarted || seatRules == null || serverResultDeclared) return;
+            for (int seat = 0; seat < seatRules.Seats; seat++)
+            {
+                if (!seatRules.IsPlaying(seat)) continue;
+                // Lost while the phones were still joining: not counted (9 Dec), but its 30 s run from the start.
+                if (!MatchSeats.Current.IsConnected(seat) && !seatAway.Contains(seat))
+                    ServerSeatAway(seat, "is not connected at the start", 0f, counted: false);
+                NetworkConnectionToClient conn = SeatConnection(seat);
+                if (conn == null || !conn.isReady || conn.identity == null) continue;
+                float quiet = Time.time - conn.lastMessageTime;
+                if (quiet > SilentSeconds)
+                {
+                    seatHeardSince.Remove(seat);
+                    if (!seatAway.Contains(seat)) ServerSeatAway(seat, $"silent for {quiet:0} s", quiet);
+                    if (serverResultDeclared) return;
+                }
+                else if (seatAway.Contains(seat))
+                {
+                    if (quiet >= 1f) { seatHeardSince.Remove(seat); continue; }
+                    if (!seatHeardSince.TryGetValue(seat, out float since)) { seatHeardSince[seat] = Time.unscaledTime; continue; }
+                    if (Time.unscaledTime - since >= BackSteadySeconds) ServerSeatReturned(seat, "network back");
+                }
+            }
+        }
+
+        static NetworkConnectionToClient SeatConnection(int seat)
+        {
+            foreach (NetworkConnectionToClient conn in NetworkServer.connections.Values)
+                if (conn != null && !(conn is LocalConnectionToClient) && MatchSeats.Current.SeatOfConnection(conn.connectionId) == seat) return conn;
+            return null;
+        }
+
+        public void ServerSeatLeft(int seat, string why) => ServerSeatOut(seat, SeatLeft, why);
 
         [ClientRpc]
         void RpcSeatState(int seat, int state)
