@@ -76,6 +76,7 @@ public class NetworkGameManager : NetworkBehaviour
         // Case B: LocalTestManager — JSON written after Deploy() fires, file missing here → no-op,
         //         LoadLocalConfig() is called again lazily from CmdSetPlayerData() on first connect.
         LoadLocalConfig();
+        AiSeat.VerifyTicket();
         ApiAndRoomManager._instance.winLoseChallengeId = transactionId;
         Debug.Log($"[Server] OnStartServer — game={currentGameId} tx={transactionId} req={currentServerRequestId} prize={Prize} gold={IsGoldCoin} creator={(string.IsNullOrEmpty(creatorUserId) ? "pending (will load on first connect)" : creatorUserId)}");
     }

@@ -1,35 +1,48 @@
-# Tournament matches against an AI seat
+# Tournament matches against an AI player
 
-The match server plays the AI seat (2-player Ludo, game 2, and Snake & Ladder, game 6). The backend tells it which
-player that is through the deployment's environment, next to `GameId`, `TransactionId`, `Creator`, ...
+The match server plays the AI seat (2-player Ludo, game 2, and Snake & Ladder, game 6). The contract is the backend's
+"Tournament AI players: player app and game server" (10 Dec 2026), part B. Everything comes in the deployment's
+environment, next to `GameId`, `TransactionId`, ...
 
-| Variable | Value | When |
-|---|---|---|
-| `AiPlayerId` | The AI player's user id, exactly as in the bracket and the ticket (e.g. `K7M2QX9BTA`) | Only for a match with an AI seat |
-| `AiPlayerName` | Its name, as in the bracket | With `AiPlayerId` |
-| `MatchMinutes` | The tournament's match time limit, whole minutes | Every tournament match; without it Ludo runs 15 and Snake & Ladder 10 |
+| Variable | What this server does with it |
+|---|---|
+| `AiSeat` | `0` or `1`: plays that seat itself. 0 sits as the creator, 1 as the joiner. Empty: waits for two phones |
+| `AiTicket` | Verified once at the start (`POST /match-server/join-ticket/verify`); the answer's `user_id` is the AI's id |
+| `SeatsJson` | The AI's `public_id`, used until the ticket is verified, or when it cannot be |
+| `AiName` | The AI's name, as the player sees it |
+| `AiLevel` | Which Ludo token the AI moves (below). Not set or unknown: `NORMAL` |
+| `MatchMinutes` | The match clock. Not set: Ludo 15, Snake & Ladder 10. Also used without an AI seat |
 
-Example: `GameId=2 TransactionId=... Creator=RXPE8QVSYS AiPlayerId=K7M2QX9BTA AiPlayerName="Ayesha Malik" MatchMinutes=10`
+Not used: `PlayerA` / `PlayerB`, `HumanPlayers`, `Seat0…` / `Seat1…` (the variables above say the same), `LudoTokens`
+(always 4), `RoundName`, `RoundStartsAt…`, `NoShowSeconds…` (the backend decides a no-show), and **`TurnSeconds`**: the
+turn bar in the app has a fixed length (Ludo 10 s, Snake & Ladder 5 s), so a different time here would not match it.
 
 ## What the server does
 
-- Starts the match as soon as the real player is in; it no longer waits for a second connection.
-- The AI sits as the joiner, or as the creator when `Creator` is its id.
+- Starts the match as soon as the real player is in; it does not wait for a second connection.
 - Reports the result as for any match: `PATCH /session/session-winner/{tx}/user/{winner}`. When the AI wins, `{winner}`
-  is `AiPlayerId`, so the API must accept that id for the match.
+  is its public id (`ai` only when neither the ticket nor `SeatsJson` gave one).
 - The real player leaving, or staying away past the waiting time, makes the AI the winner.
-- If the real player never joins, nothing is played or reported: the backend's no-show rule decides.
-- A phone that says it is `AiPlayerId`, or a second user, is disconnected.
+- A ticket that is refused or cannot be verified is logged (`[AiSeat]`), and the match is played all the same.
+- A phone that says it is the AI, or a second user, is disconnected.
 
-Without `AiPlayerId` nothing changes: the server waits for two players. A match of two AI seats needs no server; the
-backend decides it.
+## Levels
 
-The AI rolls the same server dice as the player. The app is never told which player is the AI.
+The dice are the same server dice for the player and the AI at every level. The level only changes which token moves:
+
+| Level | Ludo move |
+|---|---|
+| `HARD` | Home, capture, out of the yard, away from danger, then the token furthest along |
+| `NORMAL` | The same, without seeing danger |
+| `EASY` | Any token that can move |
+
+Snake & Ladder has no choice to make, so every level plays the same.
 
 ## Local test
 
 On the launcher machine put the variables in `~/.gamespanda/local-launcher/table-2.env` (Ludo) or `table-6.env`
-(Snake & Ladder), create a 2-player challenge and delete the file afterwards.
+(Snake & Ladder), create a 2-player challenge and delete the file afterwards. The API refuses the ticket of a server it
+did not start, so locally the AI plays with its `SeatsJson` id.
 
 Code: `Assets/_Network/AiSeat.cs`, `Assets/_Games/Ludo/LudoAi.cs`, `LudoNetworkManager.ServerAiTurns`,
 `SnakeMirrorNetworkManager.ServerAiTurn`.

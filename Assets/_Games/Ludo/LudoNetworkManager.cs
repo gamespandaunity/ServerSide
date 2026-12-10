@@ -489,7 +489,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             else
             {
                 int steps = board.PendingSteps;
-                ServerMove(pl, LudoAi.Choose(board, pl, steps), false);
+                ServerMove(pl, LudoAi.Choose(board, pl, steps, AiSeat.Level), false);
                 actAt = Time.time + 0.4f + steps * MoveSecondsPerSquare + AiThinks;   // a roll again: after this move is shown
             }
         }
