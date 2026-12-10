@@ -1170,11 +1170,12 @@ namespace Snake_Ladder
         const float MinHopSeconds = 0.26f, HopGrow = 1.2f;
 
         /// <summary>Walks <paramref name="token"/> over <paramref name="squares"/> in one smooth glide, a hop per square.</summary>
-        public Sequence HopAlong(Transform token, List<Vector3> squares)
+        public Sequence HopAlong(Transform token, List<Vector3> squares, Vector3? restScale = null)
         {
             token.DOKill();
             float step = Mathf.Max(DurationToNextNode, MinHopSeconds);
-            Vector3 baseScale = token.localScale;
+            Vector3 startScale = token.localScale;
+            Vector3 endScale = restScale ?? startScale;   // a token that shared its square grows back on its first step
             Vector3 start = token.position;
             int squareCount = squares.Count;
             Sequence walk = DOTween.Sequence().SetTarget(token);
@@ -1185,7 +1186,7 @@ namespace Snake_Ladder
                 float f = Mathf.Clamp01(u - i);
                 Vector3 from = i == 0 ? start : squares[i - 1];
                 token.position = Vector3.LerpUnclamped(from, squares[i], f);
-                token.localScale = baseScale * (1f + (HopGrow - 1f) * Mathf.Sin(Mathf.PI * f));
+                token.localScale = Vector3.Lerp(startScale, endScale, u) * (1f + (HopGrow - 1f) * Mathf.Sin(Mathf.PI * f));
             }, (float)squareCount, squareCount * step).SetEase(Ease.InOutSine).SetTarget(token));
             return walk;
         }
@@ -1195,6 +1196,20 @@ namespace Snake_Ladder
         {
             PathType shape = points.Count >= 2 ? PathType.CatmullRom : PathType.Linear;
             return token.DOPath(points.ToArray(), seconds, shape).SetEase(Ease.InOutSine);
+        }
+
+        // QA 10 Dec ("beads move with jerks, especially when bitten by a snake"): a long snake took the same 0.2 s a point as
+        // a short one, so its slide was a few big jumps between the 30 samples a second the phones get.
+        float SlideSeconds(Vector3 from, List<Vector3> points)
+        {
+            float length = 0f, square = 0f;
+            Vector3 at = from;
+            foreach (var p in points) { length += Vector2.Distance(at, p); at = p; }
+            Node second = StartingNode != null ? StartingNode.GetNextNode() : null;
+            Node third = second != null ? second.GetNextNode() : null;
+            if (third != null) square = Vector2.Distance(second.transform.position, third.transform.position);
+            float atEaseSpeed = square > 0.001f ? Mathf.Clamp(length / square * 0.2f, 0.8f, 2.2f) : 0.8f;
+            return Mathf.Max(DurationToNextNode * points.Count, atEaseSpeed);
         }
 
         void HandleNodeConflict()
@@ -1928,7 +1943,9 @@ namespace Snake_Ladder
                 var seats = pair.Value;
                 for (int i = 0; i < seats.Count; i++)
                 {
+                    if (seats[i] == walkingSeat) continue;   // on its way: it is laid out where it lands
                     var t = seatTokenTransforms[seats[i]];
+                    t.DOKill();
                     Vector2 offset = Vector2.zero;
                     if (seats.Count == 2) offset = new Vector2(i == 0 ? -d : d, 0f);
                     else if (seats.Count > 2) offset = new Vector2(i % 2 == 0 ? -d : d, i < 2 ? d : -d);
@@ -1971,13 +1988,15 @@ namespace Snake_Ladder
                 SwitchTurn();
                 yield break;
             }
-            token.DOScale(Vector3.one, 0.2f);
             Node landed = node;
-            token.DOPath(path.ToArray(), DurationToNextNode * path.Count, PathType.Linear).SetEase(Ease.Linear).OnComplete(() =>
+            walkingSeat = seat;
+            // QA 10 Dec: the same smooth walk as with 2 players (it was a straight run at full speed, stopping dead).
+            HopAlong(token, path, Vector3.one).OnComplete(() =>
             {
                 seatNodes[seat] = landed;
                 if (landed == EndNode)
                 {
+                    walkingSeat = -1;
                     SnakeMirrorNetworkManager.Instance.ServerSeatMoved(seat, SquareOf(landed));
                     MatchFlow.Log("Snake & Ladder", $"{MatchFlow.Who(playerId)} reached 100!");
                     SnakeMirrorNetworkManager.Instance.ServerCompleteMove();
@@ -2012,20 +2031,38 @@ namespace Snake_Ladder
                 {
                     var points = new List<Vector3>();
                     foreach (var point in entry.PathPoints) points.Add(new Vector3(point.position.x, point.position.y, token.position.z));
-                    token.DOPath(points.ToArray(), DurationToNextNode * points.Count, PathType.Linear).SetEase(Ease.Linear).OnComplete(done);
+                    // The drawn path ends at the snake's tail, a little past the square: the bead slid past it and was pulled
+                    // back. It ends on the square itself (QA 10 Dec).
+                    Vector3 end = entry.TargetNode.transform.position;
+                    points[points.Count - 1] = new Vector3(end.x, end.y, token.position.z);
+                    SlideAlong(token, points, SlideSeconds(token.position, points)).OnComplete(done);
                 }
                 else
                 {
                     Vector3 target = entry.TargetNode.transform.position;
-                    token.DOMove(new Vector3(target.x, target.y, token.position.z), DurationToNextNode * 3).SetEase(Ease.Linear).OnComplete(done);
+                    target.z = token.position.z;
+                    token.DOMove(target, SlideSeconds(token.position, new List<Vector3> { target })).SetEase(Ease.InOutSine).OnComplete(done);
                 }
                 return;
             }
             FinishSeatMove(seat);
         }
 
+        int walkingSeat = -1;   // server: the seat whose token is walking (its tween passes the turn when it ends)
+
+        /// <summary>Server: the seat leaves the match. True when its token was walking: the walk is stopped, and the caller
+        /// passes the turn (the walk would have).</summary>
+        public bool StopSeatWalk(int seat)
+        {
+            if (seat < 0 || walkingSeat != seat) return false;
+            walkingSeat = -1;
+            if (seatTokenTransforms[seat] != null) seatTokenTransforms[seat].DOKill();
+            return true;
+        }
+
         void FinishSeatMove(int seat)
         {
+            walkingSeat = -1;
             SnakeMirrorNetworkManager.Instance.ServerSeatMoved(seat, SquareOf(seatNodes[seat]));
             ServerLayoutSeatTokens();
             SwitchTurn();
