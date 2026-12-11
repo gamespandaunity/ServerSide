@@ -13,7 +13,10 @@ environment, next to `GameId`, `TransactionId`, ...
 | `AiLevel` | Which Ludo token the AI moves (below). Not set or unknown: `NORMAL` |
 | `MatchMinutes` | The match clock. Not set: Ludo 15, Snake & Ladder 10. Also used without an AI seat |
 
-Not used: `PlayerA` / `PlayerB`, `HumanPlayers`, `Seat0…` / `Seat1…` (the variables above say the same), `LudoTokens`
+Two real players (`AiSeat` empty): seat 0, the creator, is seat 0 of `SeatsJson`, else `PlayerA`; seat 1 likewise with `PlayerB`
+(`TournamentSeats`). `Mode` = `TOURNAMENT` (or a `RoundName`) marks the match: a Snake & Ladder tie at time-out goes to seat 0.
+
+Not used: `HumanPlayers`, `Seat0…` / `Seat1…` (the variables above say the same), `LudoTokens`
 (always 4), `RoundName`, `RoundStartsAt…`, `NoShowSeconds…` (the backend decides a no-show), and **`TurnSeconds`**: the
 turn bar in the app has a fixed length (Ludo 10 s, Snake & Ladder 5 s), so a different time here would not match it.
 

@@ -167,6 +167,13 @@ namespace Snake_Ladder
                 int a = GameControllerNew.instance.PlayerSquare(0), b = GameControllerNew.instance.PlayerSquare(1);
                 MatchFlow.Log("Snake & Ladder", $"match clock ran out — {FlowWho(0)} on {a}, {FlowWho(1)} on {b}");
                 if (a != b && ServerDeclareWinnerByIndex(a > b ? 0 : 1)) yield break;
+                // A knockout needs a winner: a tie goes to the creator (seat 0), as in Ludo. A draw left the staging match
+                // of 11 Dec DISPUTED and its final waiting for an admin.
+                if (a == b && TournamentSeats.Active)
+                {
+                    MatchFlow.Log("Snake & Ladder", $"level in a tournament match — {FlowWho(0)} (seat 0) wins the tie");
+                    if (ServerDeclareWinnerByIndex(0)) yield break;
+                }
             }
             Debug.Log("[SnakeServerResult] Timer ended: server declared a draw.");
             MatchFlow.Log("Snake & Ladder", "match clock ran out — draw");

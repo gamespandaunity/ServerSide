@@ -66,13 +66,11 @@ public class MirrorPlayerPrefab : NetworkBehaviour
         }
         else
         {
-            // No config at all: fall back to isMasterClient hint + arrival order
-            bool wantsCreator    = playerData.isCreator;
-            bool creatorSlotFree = NetworkGameManager.Instance.CreatorRef == null;
-            bool joinerSlotFree  = NetworkGameManager.Instance.JoinerRef  == null;
-            if      (wantsCreator  && creatorSlotFree) isCreator = true;
-            else if (!wantsCreator && joinerSlotFree)  isCreator = false;
-            else                                       isCreator = creatorSlotFree;
+            // A tournament match names its seats (SeatsJson / PlayerA, PlayerB); with no config at all, the role this
+            // player already has, then the isMasterClient hint + arrival order.
+            NetworkGameManager ngm = NetworkGameManager.Instance;
+            isCreator = TournamentSeats.IsCreator(playerData.playerId, TournamentSeats.Creator, TournamentSeats.Joiner,
+                                                  ngm.creatorData?.playerId, ngm.joinerData?.playerId, playerData.isCreator);
         }
 
         // The join ticket (CmdJoinTicket) must belong to this player.
