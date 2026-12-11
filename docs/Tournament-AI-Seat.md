@@ -11,14 +11,19 @@ environment, next to `GameId`, `TransactionId`, ...
 | `SeatsJson` | The AI's `public_id`, used until the ticket is verified, or when it cannot be |
 | `AiName` | The AI's name, as the player sees it |
 | `AiLevel` | Which Ludo token the AI moves (below). Not set or unknown: `NORMAL` |
+| `TurnSeconds` | The turn length (below). Not set: Snake & Ladder 8 s, Ludo 10 s |
 | `MatchMinutes` | The match clock. Not set: Ludo 15, Snake & Ladder 10. Also used without an AI seat |
 
 Two real players (`AiSeat` empty): seat 0, the creator, is seat 0 of `SeatsJson`, else `PlayerA`; seat 1 likewise with `PlayerB`
 (`TournamentSeats`). `Mode` = `TOURNAMENT` (or a `RoundName`) marks the match: a Snake & Ladder tie at time-out goes to seat 0.
 
 Not used: `HumanPlayers`, `Seat0…` / `Seat1…` (the variables above say the same), `LudoTokens`
-(always 4), `RoundName`, `RoundStartsAt…`, `NoShowSeconds…` (the backend decides a no-show), and **`TurnSeconds`**: the
-turn bar in the app has a fixed length (Ludo 10 s, Snake & Ladder 5 s), so a different time here would not match it.
+(always 4), `RoundName`, `RoundStartsAt…` and `NoShowSeconds…` (the backend decides a no-show).
+
+**`TurnSeconds`** (admin panel, since 11 Dec): the turn length of a tournament match, 3 to 60 s. Snake & Ladder: the
+player has that long to roll. Ludo: the phone's bar is that long and the server plays the turn 2 s later, as with the
+usual 10 s bar. The phones read the same value from the tournament's page (`timing.turn_seconds`); not set: Snake &
+Ladder 8 s, Ludo 10 s. Phones from before app OTA of 11 Dec keep the fixed bar.
 
 ## What the server does
 

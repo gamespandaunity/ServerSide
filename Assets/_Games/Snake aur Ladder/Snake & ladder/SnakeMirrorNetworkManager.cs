@@ -31,7 +31,7 @@ namespace Snake_Ladder
         /// <summary>Seconds a player has to roll: the same as the app's SnakeMirrorNetworkManager.TurnSeconds. Owner 7 Dec
         /// ("snake ma timer 15 second rakhna chaiya"): 15 s (it was 10 here while the app counted 5, so the ring emptied,
         /// jumped back on the server's next sample and ran again - QA 7 Dec: "timer ... jerks to start again").</summary>
-        public const float TurnSeconds = 5f;   // owner via Mohsin, 4 Dec (turn times halved); the owner confirmed Mohsin's values on 9 Dec
+        public const float TurnSeconds = 8f;   // owner 11 Dec 10:45 AM (GP-217): 8 s in every Snake & Ladder game; app 857b9afcc
         private float timerDuration = TurnSeconds;
         // Events
         public event System.Action Connected;
@@ -1758,6 +1758,9 @@ namespace Snake_Ladder
         public override void OnStartServer()
         {
             base.OnStartServer();
+            // A tournament's own turn length (admin panel, env TurnSeconds); the phones take it from the tournament's page.
+            timerDuration = TournamentSeats.TurnSeconds(TurnSeconds);
+            if (timerDuration != TurnSeconds) Debug.Log($"[Tournament] turn {timerDuration:0.#} s (admin panel)");
             if (!MatchSeats.Active) return;
             var t = MatchSeats.Current;
             seatCount = t.Count;

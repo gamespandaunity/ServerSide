@@ -40,6 +40,22 @@ public static class TournamentSeats
     /// <summary>Seat 1's public id, "" when the deployment does not name a person there.</summary>
     public static string Joiner { get { Read(); return joiner; } }
 
+    /// <summary>
+    /// The turn length the admin set for this tournament (env TurnSeconds, timing.turn_seconds in the API; the phones read
+    /// the same value from the tournament's page). <paramref name="fallback"/> outside a tournament or when it is not set.
+    /// </summary>
+    public static float TurnSeconds(float fallback) => Active ? ParseTurnSeconds(Env("TurnSeconds"), fallback) : fallback;
+
+    public const float MinTurnSeconds = 3f, MaxTurnSeconds = 60f;
+
+    /// <summary>Whole or decimal seconds, kept within 3 to 60; <paramref name="fallback"/> when empty or not a number.</summary>
+    public static float ParseTurnSeconds(string value, float fallback)
+    {
+        if (!float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s)
+            || float.IsNaN(s) || s <= 0f) return fallback;
+        return Math.Min(MaxTurnSeconds, Math.Max(MinTurnSeconds, s));
+    }
+
     /// <summary>The public id of <paramref name="seat"/>: from SeatsJson, else <paramref name="player"/> (PlayerA / PlayerB).</summary>
     public static string SeatId(string seatsJson, int seat, string player)
     {

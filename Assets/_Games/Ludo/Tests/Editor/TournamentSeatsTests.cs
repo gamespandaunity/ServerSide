@@ -37,5 +37,18 @@ namespace LudoGame.Tests
             Assert.IsNotNull(joiner);
             if (named) Assert.AreEqual(A, creator);
         }
+
+        [Test]
+        public void TurnSecondsFromTheAdminPanel()
+        {
+            Assert.AreEqual(5f, TournamentSeats.ParseTurnSeconds(null, 5f));
+            Assert.AreEqual(5f, TournamentSeats.ParseTurnSeconds("", 5f));
+            Assert.AreEqual(5f, TournamentSeats.ParseTurnSeconds("abc", 5f));
+            Assert.AreEqual(5f, TournamentSeats.ParseTurnSeconds("0", 5f));
+            Assert.AreEqual(8f, TournamentSeats.ParseTurnSeconds("8", 5f));
+            Assert.AreEqual(7.5f, TournamentSeats.ParseTurnSeconds("7.5", 5f));
+            Assert.AreEqual(3f, TournamentSeats.ParseTurnSeconds("1", 5f));
+            Assert.AreEqual(60f, TournamentSeats.ParseTurnSeconds("600", 5f));
+        }
     }
 }
