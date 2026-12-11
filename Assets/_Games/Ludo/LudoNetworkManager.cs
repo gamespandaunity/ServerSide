@@ -1,5 +1,6 @@
 ﻿
 using Mirror;
+using Newtonsoft.Json.Linq;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -333,10 +334,12 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         board.SixesThisTurn = steps == 6 ? board.SixesThisTurn + 1 : 0;
         MatchFlow.Log("Ludo", $"{FlowName(pl)} rolled a {steps} (server dice{(auto ? ", automatic" : "")})");
         RpcServerDice(pl, steps);
+        RecordTurn(pl, "ROLL", new JObject { ["die"] = steps, ["auto"] = auto }, pl);
 
         if (board.SixesThisTurn == 3)
         {
             MatchFlow.Log("Ludo", $"third 6 in a row — {FlowName(pl)} loses the turn");
+            RecordTurn(pl, "PASS", new JObject { ["reason"] = "third_six" }, OtherPl(pl));
             ServerPassTurn(AfterDiceSeconds);
             return 0;
         }
@@ -344,6 +347,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         if (legal.Count == 0)
         {
             MatchFlow.Log("Ludo", $"{FlowName(pl)} has no legal move with a {steps}");
+            RecordTurn(pl, "PASS", new JObject { ["reason"] = "no_move" }, OtherPl(pl));
             ServerPassTurn(AfterDiceSeconds);
             return 0;
         }
@@ -398,6 +402,9 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             MatchFlow.Log("Ludo", $"{FlowName(pl)}'s token {pawn + 1} is home ({board.HomeCount(pl)}/4)");
         RpcServerMove(pl, pawn, steps);
         ServerPublishBoard();
+        RecordTurn(pl, "MOVE", new JObject { ["token"] = pawn, ["steps"] = steps, ["from"] = r.From, ["to"] = r.To,
+                                             ["captured"] = r.Captured >= 0, ["home"] = r.ReachedHome },
+                   r.ExtraRoll || r.Won ? pl : OtherPl(pl));
 
         if (r.Won)
         {
@@ -423,6 +430,20 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         {
             ServerPassTurn(moveSeconds + 0.3f);
         }
+    }
+
+    // ── a tournament's turns (TournamentTurns, 2-player matches): seat 0 is the creator (PlayerA) ──────────────
+
+    int SeatOf(int pl) => MatchSeats.Active || board == null || board.Seats != 2 ? -1 : pl == creatorPl ? 0 : 1;
+    static int OtherPl(int pl) => 1 - pl;
+
+    /// <summary>One turn: what <paramref name="pl"/> did, the 4 tokens of each seat after it and whose turn is next.</summary>
+    void RecordTurn(int pl, string action, JObject data, int nextPl)
+    {
+        if (!TournamentTurns.Active || SeatOf(pl) < 0) return;
+        var tokens = new JArray();
+        foreach (int seatPl in new[] { creatorPl, 1 - creatorPl }) tokens.Add(new JArray(board.Pos[seatPl]));
+        TournamentTurns.Add(SeatOf(pl), IdOfPl(pl), action, data, new JObject { ["tokens"] = tokens, ["turn"] = SeatOf(nextPl) });
     }
 
     [Server]
@@ -462,6 +483,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             if (board.Seats > 2) { ServerAutoPlay(board.Turn); continue; }
             // 2 players: the turn passes, as before.
             MatchFlow.Log("Ludo", $"turn timer ran out for {FlowName(board.Turn)}" + (board.PendingSteps > 0 ? $" (rolled a {board.PendingSteps}, no move)" : " (did not roll)"));
+            RecordTurn(board.Turn, "PASS", new JObject { ["reason"] = "timeout", ["rolled"] = board.PendingSteps }, OtherPl(board.Turn));
             ServerPassTurn(0f);
         }
     }

@@ -46,6 +46,21 @@ The dice are the same server dice for the player and the AI at every level. The 
 
 Snake & Ladder has no choice to make, so every level plays the same.
 
+## Turns sent to the backend (Ludo, Snake & Ladder)
+
+`Assets/_Network/TournamentTurns.cs` (backend spec of 11 Dec, part B 9). In a tournament match the server sends every
+turn to `POST /tournaments/matches/{tx}/turns` (header `x-match-key`): about every 5 turns or 2 s, at most 50 a call, and
+everything left before the winner is reported.
+
+- `seat` 0 = PlayerA (the creator), 1 = PlayerB. `turn_token` is that seat's, from its join-ticket verify answer
+  (`turn_token`, `seat`, top level or under `data`); the AI seat's comes from verifying `AiTicket`.
+- Snake: `ROLL` with `die`, `auto`; state `positions` [seat 0, seat 1] (squares 0-100) and `turn`.
+- Ludo (2 players): `ROLL`, `MOVE` (`token`, `steps`, `from`, `to`, `captured`, `home`), `PASS` (`no_move`,
+  `third_six`, `timeout`); state `tokens` [[4], [4]] (-1 = base) and `turn`.
+- The last turn's state has `winner_seat`; when every turn is already out, a `PASS` with `result: true` carries it.
+- 409 `MATCH_NOT_RUNNING` stops sending; three refusals (400/403/413) stop it too. The result is reported anyway.
+- `TurnsDryRun=1` (a local test, whose phones send no tickets) or no MatchKey: turns are written to the log, not sent.
+
 ## Local test
 
 On the launcher machine put the variables in `~/.gamespanda/local-launcher/table-2.env` (Ludo) or `table-6.env`

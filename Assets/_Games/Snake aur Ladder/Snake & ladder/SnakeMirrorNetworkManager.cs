@@ -1,5 +1,6 @@
 ﻿using Mirror;
 using NetworkManagement;
+using Newtonsoft.Json.Linq;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -986,6 +987,7 @@ namespace Snake_Ladder
         public void ServerCompleteMove()
         {
             serverMoveInProgress = false;
+            ServerRecordTurn();
         }
 
         // ✅ Only stop timer when game ends
@@ -1621,12 +1623,27 @@ namespace Snake_Ladder
                 ServerStopTimerCompletely();
 
             RollDiceNetwork(playerID, diceNumber);
+            if (!IsMultiSeatTable) pendingTurn = (playerIndex, playerID, diceNumber, auto);   // sent as a turn once the token stands
 
             // QA 8 Dec ("the turn timer is still 17 s"): the turn is 15 s, but a turn that ran out still waited the 2 s dice
             // pause before the token moved - 17 s from the start of the turn to the move. An automatic roll now moves
             // after a short pause (the dice still shows its face), so the turn ends at about 15 s.
             GameControllerNew.instance.NextMovePause = auto ? GameControllerNew.AutoRollMovePause : GameControllerNew.DiceMovePause;
             StartCoroutine(GameControllerNew.instance.MovePlayer(playerID, diceNumber));
+        }
+
+        // A tournament's turns (TournamentTurns): the roll, and both squares after the move. Seat 0 is the creator (PlayerA).
+        (int seat, string id, int die, bool auto)? pendingTurn;
+
+        [Server]
+        void ServerRecordTurn()
+        {
+            if (pendingTurn == null || GameControllerNew.instance == null) return;
+            var t = pendingTurn.Value;
+            pendingTurn = null;
+            var gc = GameControllerNew.instance;
+            TournamentTurns.Add(t.seat, t.id, "ROLL", new JObject { ["die"] = t.die, ["auto"] = t.auto },
+                new JObject { ["positions"] = new JArray(gc.PlayerSquare(0), gc.PlayerSquare(1)), ["turn"] = 1 - t.seat });
         }
 
         // QA 7 Dec ("If a player misses his turn dice should auto roll and bead should move automatically"; "After skipping

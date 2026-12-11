@@ -167,6 +167,7 @@ public static class MatchServerApi
         yield return Send("POST", "/match-server/join-ticket/verify", new { transaction_id = TransactionId, ticket, request_id = RequestId }, x => r = x);
         string userId = r.json?["user_id"]?.ToString() ?? r.json?["data"]?["user_id"]?.ToString();
         Debug.Log($"[MatchServer] Join ticket for user {userId ?? "?"}: {(r.Ok ? "verified" : "refused - " + Short(r))}");
+        if (r.Ok) TournamentTurns.RememberVerify(r.json, PlayerId.Normalize(userId));   // the seat's turn_token (tournaments)
         done?.Invoke(r.Ok, r.Answered && r.code < 500, userId, r.Ok ? null : (r.message ?? Short(r)));
     }
 
@@ -189,6 +190,7 @@ public static class MatchServerApi
     public static IEnumerator ReportWinner(string transaction, string winnerUserId, Action<bool, string> done)
     {
         string tx = string.IsNullOrEmpty(TransactionId) ? transaction : TransactionId;
+        yield return TournamentTurns.Finish(winnerUserId);   // a tournament's turns, the last with winner_seat, go first
         yield return Report($"/session/session-winner/{tx}/user/{winnerUserId}", ResultId("win:" + winnerUserId), $"winner {winnerUserId} for {tx}", done);
     }
 
