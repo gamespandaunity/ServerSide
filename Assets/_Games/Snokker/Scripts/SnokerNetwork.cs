@@ -190,7 +190,7 @@ public class SnokerNetwork : NetworkBehaviour
         _mainScript.igSnookerTurnIndicator.SetParent(IsMyTurn() ? GetTransformByName("P1") : GetTransformByName("P2"), false);
         UpdateTurnIndicatorPosition();
         //  StickManager.instance.RpcStartTurnTimer();
-        StartTurnTimer();
+        StartTurnTimer(TossNoticeSeconds);   // QA 11 Dec: the first turn's clock waits for the toss notice
         _mainScript.switchScreen("InGame");
         _mainScript.cueBallParentObj.SetActive(true); // ensure cue ball is visible on server too
         Holestrigger.enabled = true;
@@ -434,10 +434,22 @@ public class SnokerNetwork : NetworkBehaviour
     /// three seconds to existing turn time" (10 s before that, 20 s until 4 Dec).
     /// </summary>
     public const float TurnSeconds = 13f;
-    public void StartTurnTimer()
+    /// <summary>
+    /// QA 11 Dec: the toss winner's phone shows "... has won the toss and will break first" for 2 s (NotifyTossResult),
+    /// then slides it away, and only then lets the player aim (gameStartAfterToss). The first turn's clock used to start
+    /// with the toss, so the notice ate about 3 of the 13 s. The clock now holds this long at the toss: the 2 s notice,
+    /// its ~0.6 s slide-out and the time the toss takes to reach the phones. The bar stays full meanwhile (turnTimer 0).
+    /// Must match the phones' SnokerNetwork.TossNoticeSeconds.
+    /// </summary>
+    public const float TossNoticeSeconds = 3f;
+    // Time.time before which the shot clock does not run (set by StartTurnTimer's holdSeconds).
+    private float clockHeldUntil;
+    public void StartTurnTimer() => StartTurnTimer(0f);
+    public void StartTurnTimer(float holdSeconds)
     {
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);
+        clockHeldUntil = Time.time + holdSeconds;
         turnDuration = TurnSeconds;
         StickManager.instance.isTimerRunning = true;
         TimerCorotine = StartCoroutine(TurnTimer());
@@ -452,7 +464,7 @@ public class SnokerNetwork : NetworkBehaviour
             // QA 10 Nov: the shot clock holds while the waiting panel is up (AwayClock / IsPaused), not only after the
             // ~20 s transport drop; it used to run out behind the panel and pass the turn.
             if (!_SnokerGameManager.bGamePaused && _SnokerGameManager.ballIsStanding && NetworkGameManager.Instance.currentPlayerCount > 1 && StickManager.instance.isTimerRunning
-                && !NetworkGameManager.Instance.IsPaused && !AwayClock.Running)
+                && !NetworkGameManager.Instance.IsPaused && !AwayClock.Running && Time.time >= clockHeldUntil)
             {
                 StickManager.instance.turnTimer += Time.deltaTime;
             }
