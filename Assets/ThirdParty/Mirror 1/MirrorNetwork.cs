@@ -433,6 +433,13 @@ public class MirrorNetwork : NetworkManager
                 // player-count change and the 01-09 logs show it running nine times in one match), while
                 // a genuinely new match carries a new id and reports once.
                 string _playTxn = NetworkGameManager.Instance != null ? NetworkGameManager.Instance.transactionId : null;
+                // A tournament match has no challenge to start: the backend marks it PLAYING when a player's join
+                // ticket is verified, and play-start (a player's route) answers 401 to the match key (backend, 11 Dec).
+                if (TournamentSeats.Active && !string.IsNullOrEmpty(_playTxn) && _sessionPlayReportedFor != _playTxn)
+                {
+                    _sessionPlayReportedFor = _playTxn;
+                    Debug.Log($"[Settlement] Both players in — tournament match {_playTxn}: no play-start (the join tickets started it).");
+                }
                 if (!string.IsNullOrEmpty(_playTxn) && _sessionPlayReportedFor != _playTxn
                     && ApiAndRoomManager._instance != null)
                 {
