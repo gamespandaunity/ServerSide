@@ -99,9 +99,11 @@ public class GameManager : MonoBehaviour
             || NetworkClient.active || NetworkServer.active;
         // 10 s a shot, online and against the computer (owner, 4 Dec 3:33 PM: turn times halved, the same in both).
         // It was the scene's 20. Awake already copied the scene value, so set both.
-        timeManager.maxPlayTime = ShotSeconds;
+        // A tournament match: its own turn length (admin panel, env TurnSeconds), as the phones read it from the tournament's page.
+        float shot = TournamentSeats.TurnSeconds(ShotSeconds);
+        timeManager.maxPlayTime = shot;
         if (poolGameManager != null)
-            poolGameManager.maxPlayTime = ShotSeconds;
+            poolGameManager.maxPlayTime = shot;
         if (isNetworkSession)
         {
             BallPoolGameLogic.playMode = BallPool.PlayMode.OnLine;

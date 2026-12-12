@@ -606,6 +606,18 @@ public class ApiAndRoomManager : MonoBehaviour
             return;
         }
 
+        // A tournament match needs one winner: the backend sends a reported draw to an admin as DISPUTED (doc of 11 Dec,
+        // part B 8.3). Until a game plays its own TieBreak (Carrom EXTRA_BOARD, Cricket SUPER_OVER, ...), its tie goes to
+        // seat 0, the creator, as in Ludo and Snake & Ladder (d0d00661). Every game's draw comes here, so one rule for all.
+        string tieWinner = NetworkGameManager.Instance?.creatorData?.playerId;
+        if (TournamentSeats.Active && !string.IsNullOrEmpty(tieWinner))
+        {
+            ConstantsData_M.Log($"[Settlement] Tournament match level: {tieWinner} (seat 0) wins the tie, no draw is reported.");
+            MatchFlow.Log("Tournament", $"level — {MatchFlow.Who(tieWinner)} (seat 0) wins the tie");
+            WinnerLossChallenge(tieWinner);
+            return;
+        }
+
         // Never trust an id supplied by presentation/client code when the server owns the match id.
         if (NetworkGameManager.Instance != null &&
             !string.IsNullOrWhiteSpace(NetworkGameManager.Instance.transactionId))

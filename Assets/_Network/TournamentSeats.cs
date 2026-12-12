@@ -56,6 +56,57 @@ public static class TournamentSeats
         return Math.Min(MaxTurnSeconds, Math.Max(MinTurnSeconds, s));
     }
 
+    /// <summary>
+    /// A whole-number setting of this tournament's game (doc of 11 Dec, part B 7): its own variable (Overs, Boards, Boot,
+    /// ChaalLimit, StartingChips, SmallBlind, BigBlind), else the same setting in GameSettingsJson (overs, boards, boot,
+    /// chaal_limit, starting_chips, small_blind, big_blind). <paramref name="fallback"/> outside a tournament or when neither
+    /// has a positive number.
+    /// </summary>
+    public static int Setting(string variable, string settingsKey, int fallback)
+    {
+        if (!Active) return fallback;
+        int v = ParseSetting(Env(variable), Env("GameSettingsJson"), settingsKey);
+        return v > 0 ? v : fallback;
+    }
+
+    /// <summary><paramref name="value"/> as a positive whole number, else <paramref name="settingsKey"/> of the JSON
+    /// object <paramref name="settingsJson"/>; 0 when neither has one.</summary>
+    public static int ParseSetting(string value, string settingsJson, string settingsKey)
+    {
+        if (TryWhole(value, out int v)) return v;
+        if (string.IsNullOrEmpty(settingsJson) || string.IsNullOrEmpty(settingsKey)) return 0;
+        try
+        {
+            var o = Newtonsoft.Json.Linq.JObject.Parse(settingsJson);
+            if (TryWhole(o[settingsKey]?.ToString(), out v)) return v;
+        }
+        catch (Exception) { }
+        return 0;
+    }
+
+    static bool TryWhole(string s, out int v)
+    {
+        v = 0;
+        if (!double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)
+            || double.IsNaN(d) || d < 1 || d > int.MaxValue) return false;
+        v = (int)Math.Round(d);
+        return true;
+    }
+
+    /// <summary>
+    /// True (and logged) when <paramref name="url"/> would open or settle a casino round in a tournament match. Teen Patti
+    /// and Poker settle every hand in the players' wallets (/casinos/create-new-round, /casinos/handle-rounds, keyed on the
+    /// match's transaction id), but a tournament match has no stake: its chips are match chips only and the player pays
+    /// only the entry fee (doc of 11 Dec, part A 1). Until those two games have a tournament mode (starting chips, one match
+    /// winner), this server never moves wallet coins for a tournament's hands.
+    /// </summary>
+    public static bool BlocksWalletRound(string url)
+    {
+        if (string.IsNullOrEmpty(url) || url.IndexOf("/casinos/", StringComparison.OrdinalIgnoreCase) < 0 || !Active) return false;
+        UnityEngine.Debug.LogError($"[Tournament] {url}: a tournament match moves no wallet coins - this casino call is not sent.");
+        return true;
+    }
+
     /// <summary>The public id of <paramref name="seat"/>: from SeatsJson, else <paramref name="player"/> (PlayerA / PlayerB).</summary>
     public static string SeatId(string seatsJson, int seat, string player)
     {

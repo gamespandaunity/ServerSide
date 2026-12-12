@@ -61,6 +61,35 @@ everything left before the winner is reported.
 - 409 `MATCH_NOT_RUNNING` stops sending; three refusals (400/403/413) stop it too. The result is reported anyway.
 - `TurnsDryRun=1` (a local test, whose phones send no tickets) or no MatchKey: turns are written to the log, not sent.
 
+## The other six games (12 Dec)
+
+Owner, 12 Dec: tournaments for every game. A tournament match of 8 Ball Pool, Snooker, Cricket and Carrom is an ordinary
+2-player match: seats (`TournamentSeats`, SeatsJson / PlayerA, PlayerB), the join tickets and the result report work as
+for Ludo. What each game reads now:
+
+| Game | TurnSeconds | MatchMinutes | Tie | Settings | AI seat | Turns |
+|---|---|---|---|---|---|---|
+| 8 Ball Pool (1) | yes (shot clock; the phones time it) | no match clock | no draw path | – | **no** | **no** |
+| Snooker (15) | yes (`SnokerNetwork.ShotSeconds`) | yes | seat 0 | – | **no** | **no** |
+| Cricket (13) | no turn clock (auto-bowl 10 s) | no clock (overs) | seat 0 | `Overs` / `overs` | **no** | **no** |
+| Carrom (4) | yes (`totalTime`, sent to the phones) | yes | seat 0 | `Boards` **not played** (one board) | **no** | **no** |
+| Teen Patti (3) | no | no | – | **no** | **no** | **no** |
+| Poker (8) | no | no | – | **no** | **no** | **no** |
+
+- **Tie:** in a tournament `ApiAndRoomManager.DrawChallenge` never reports a draw: seat 0 (the creator) wins the tie, as in
+  Ludo and Snake & Ladder. The backend's `TieBreak` (Carrom `EXTRA_BOARD`, Cricket `SUPER_OVER`, Snooker
+  `RESPOTTED_BLACK`) is not played yet.
+- **Settings:** `TournamentSeats.Setting(variable, json key)` reads `Overs`, `Boards`, ... or the same key of
+  `GameSettingsJson`.
+- **AI seat:** only Ludo and Snake & Ladder (`AiSeat`). With `AiSeat` set for another game the server logs an error and
+  waits for two phones, so that match ends as the backend's no-show. Each game needs its own server AI (8 Ball and
+  Snooker have an offline AI, Cricket an offline auto-play, Carrom none).
+- **Teen Patti, Poker:** their 2-player game settles every hand in the wallets (`/casinos/create-new-round`,
+  `/casinos/handle-rounds`) and has no match winner. In a tournament this server sends no casino call
+  (`TournamentSeats.BlocksWalletRound`), and the app does not open their matches yet. They need a tournament mode:
+  `StartingChips` as match chips, `Boot` / `ChaalLimit` or the blinds, and one match winner (chips at the end, or the
+  last player with chips).
+
 ## Local test
 
 On the launcher machine put the variables in `~/.gamespanda/local-launcher/table-2.env` (Ludo) or `table-6.env`

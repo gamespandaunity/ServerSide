@@ -38,6 +38,7 @@ public static class ServerConnection
 
     public static IEnumerator GetApiRequest(string url, Action<string> onSuccess = null, Action<string> onFailure = null, bool withSettlementAuth = false)
     {
+        if (TournamentSeats.BlocksWalletRound(url)) { onFailure?.Invoke("A tournament match moves no wallet coins."); yield break; }
         if (staticVariables.isAppCheckVerified && !staticVariables.isGuest)
         {
 
@@ -451,6 +452,7 @@ public static class ServerConnection
     // Function to make a POST request
     public static IEnumerator PostApiRequest(string url, Dictionary<string, string> jsonData, Action<string> onSuccess = null, Action<string> onFailure = null, bool withSettlementAuth = false)
     {
+        if (TournamentSeats.BlocksWalletRound(url)) { onFailure?.Invoke("A tournament match moves no wallet coins."); yield break; }
         //($"Harpis{staticVariables.isAppCheckVerified} {!staticVariables.isGuest}").Show();
         if (staticVariables.isAppCheckVerified && !staticVariables.isGuest)
         {
@@ -524,6 +526,7 @@ public static class ServerConnection
     }
     public static IEnumerator PostApiRequest(string url, Dictionary<object, object> jsonData, Action<string> onSuccess = null, Action<string> onFailure = null, bool withSettlementAuth = false)
     {
+        if (TournamentSeats.BlocksWalletRound(url)) { onFailure?.Invoke("A tournament match moves no wallet coins."); yield break; }
         if (staticVariables.isAppCheckVerified && !staticVariables.isGuest)
         {
             //ApiAndRoomManager._instance.LoadingObject.SetActive(true);

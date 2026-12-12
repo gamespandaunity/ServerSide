@@ -92,7 +92,7 @@ public class SnokerNetwork : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = 600;
+        remainingTime = AiSeat.MatchSeconds(600);   // a tournament's own match time (env MatchMinutes), else 10 minutes
         Debug.Log("Server Countdown Started." + remainingTime);
         while (remainingTime > 0)
         {
@@ -434,6 +434,9 @@ public class SnokerNetwork : NetworkBehaviour
     /// three seconds to existing turn time" (10 s before that, 20 s until 4 Dec).
     /// </summary>
     public const float TurnSeconds = 13f;
+    /// <summary>The shot clock of this match: a tournament's own turn length (admin panel, env TurnSeconds; the phones read
+    /// the same from the tournament's page), else <see cref="TurnSeconds"/>.</summary>
+    public static float ShotSeconds => TournamentSeats.TurnSeconds(TurnSeconds);
     /// <summary>
     /// QA 11 Dec: the toss winner's phone shows "... has won the toss and will break first" for 2 s (NotifyTossResult),
     /// then slides it away, and only then lets the player aim (gameStartAfterToss). The first turn's clock used to start
@@ -450,7 +453,7 @@ public class SnokerNetwork : NetworkBehaviour
         if (TimerCorotine != null)
             StopCoroutine(TimerCorotine);
         clockHeldUntil = Time.time + holdSeconds;
-        turnDuration = TurnSeconds;
+        turnDuration = ShotSeconds;
         StickManager.instance.isTimerRunning = true;
         TimerCorotine = StartCoroutine(TurnTimer());
     }
@@ -502,7 +505,7 @@ public class SnokerNetwork : NetworkBehaviour
     }
     private void Update()
     {
-        float fillAmount = 1f - (StickManager.instance.turnTimer / TurnSeconds);
+        float fillAmount = 1f - (StickManager.instance.turnTimer / ShotSeconds);
         fillAmount = Mathf.Clamp01(fillAmount);
         if (_mainScript.playerOneTimer.gameObject.activeInHierarchy)
         {

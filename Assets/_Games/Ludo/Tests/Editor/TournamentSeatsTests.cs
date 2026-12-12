@@ -50,5 +50,28 @@ namespace LudoGame.Tests
             Assert.AreEqual(3f, TournamentSeats.ParseTurnSeconds("1", 5f));
             Assert.AreEqual(60f, TournamentSeats.ParseTurnSeconds("600", 5f));
         }
+
+        // A game's own setting (doc of 11 Dec, part B 7): its variable first, else GameSettingsJson; 0 = none.
+        [TestCase("3", null, "overs", 3)]
+        [TestCase(null, "{\"overs\": 5}", "overs", 5)]
+        [TestCase("", "{\"boards\": 3}", "boards", 3)]
+        [TestCase("7", "{\"overs\": 5}", "overs", 7)]
+        [TestCase("abc", "{\"overs\": \"4\"}", "overs", 4)]
+        [TestCase("0", "{}", "overs", 0)]
+        [TestCase(null, "not json", "overs", 0)]
+        [TestCase(null, null, "overs", 0)]
+        public void GameSettingFromItsVariableThenTheJson(string variable, string json, string key, int expected)
+        {
+            Assert.AreEqual(expected, TournamentSeats.ParseSetting(variable, json, key));
+        }
+
+        [Test]
+        public void NoCasinoCallIsBlockedOutsideATournament()
+        {
+            // the editor runs no tournament (no Mode / RoundName), so Teen Patti's and Poker's hands settle as always
+            Assert.IsFalse(TournamentSeats.BlocksWalletRound("/casinos/handle-rounds"));
+            Assert.IsFalse(TournamentSeats.BlocksWalletRound("/tournaments/matches/TRN1/turns"));
+            Assert.IsFalse(TournamentSeats.BlocksWalletRound(null));
+        }
     }
 }

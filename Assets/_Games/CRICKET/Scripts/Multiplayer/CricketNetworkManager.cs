@@ -1933,6 +1933,14 @@ public class CricketNetworkManager : NetworkBehaviour
     {
         if (CONTROLLER.Overs != null && selectedTeamIndex >= 0 && selectedTeamIndex < CONTROLLER.Overs.Length && CONTROLLER.Overs[selectedTeamIndex] > 0)
             _matchBallLimit = CONTROLLER.Overs[selectedTeamIndex] * 6;
+        // A tournament plays the overs its admin set (env Overs / GameSettingsJson overs, 1-20), whatever a phone picked; the
+        // phones take the same number from the tournament's page (TournamentMatch.Overs).
+        int tournamentOvers = TournamentSeats.Setting("Overs", "overs", 0);
+        if (tournamentOvers > 0)
+        {
+            _matchBallLimit = Mathf.Clamp(tournamentOvers, 1, 20) * 6;
+            MatchFlow.Log("Cricket", $"tournament match: {_matchBallLimit / 6} overs per innings");
+        }
         ConstantsData_M.MpLog($"[CricketNetworkManager][CmdSetOver] CMD received. senderId = {senderId}, selectedTeamIndex = {selectedTeamIndex}.");
         MatchFlow.Log("Cricket", (CONTROLLER.Overs != null && selectedTeamIndex >= 0 && selectedTeamIndex < CONTROLLER.Overs.Length && CONTROLLER.Overs[selectedTeamIndex] > 0)
             ? $"{FlowWho(senderId)} set the match to {CONTROLLER.Overs[selectedTeamIndex]} overs"

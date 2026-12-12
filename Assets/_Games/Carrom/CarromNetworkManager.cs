@@ -115,7 +115,7 @@ public class CarromNetworkManager : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = 600;
+        remainingTime = AiSeat.MatchSeconds(600);   // a tournament's own match time (env MatchMinutes), else 10 minutes
         Debug.Log("Server Countdown Started." + remainingTime);
         while (remainingTime > 0)
         {
@@ -1843,6 +1843,8 @@ public class CarromNetworkManager : NetworkBehaviour
     private IEnumerator ServerTimerRoutine(string playerId)
     {
         isTimerRunning = true;
+        // a tournament's own turn length (admin panel, env TurnSeconds), else 10 s; RpcOnTimerReset gives it to the phones
+        totalTime = TournamentSeats.TurnSeconds(Constants.PLAY_TIME_FOR_PLAYER);
         timer = totalTime;
 
         RpcOnTimerReset(playerId, totalTime); // UI reset on all clients
