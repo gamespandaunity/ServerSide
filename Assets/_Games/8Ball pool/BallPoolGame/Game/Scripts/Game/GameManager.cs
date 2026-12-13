@@ -53,8 +53,10 @@ public class GameManager : MonoBehaviour
         set { shadowToggle = value; }
     }
     public static GameManager instance;
-    /// <summary>Seconds a player has for a shot, online and against the computer (Start sets the clocks to it).</summary>
-    public const float ShotSeconds = 10f;
+    /// <summary>Seconds a player has for a shot, online and against the computer (Start sets the clocks to it). 14 since
+    /// 14 Dec (owner on Teams, 3:46 AM: "saari games mein 8 ball pool ki chaar second timer increase karna hai"); it was 10.
+    /// A tournament match keeps its own turn length from the admin panel (TournamentSeats.TurnSeconds).</summary>
+    public const float ShotSeconds = 14f;
     public Image opponentImage;
     public Sprite AISprite;
 
@@ -97,7 +99,7 @@ public class GameManager : MonoBehaviour
     {
         bool isNetworkSession = PlayerPrefs.GetInt("EightballMultiplayer") == 1
             || NetworkClient.active || NetworkServer.active;
-        // 10 s a shot, online and against the computer (owner, 4 Dec 3:33 PM: turn times halved, the same in both).
+        // ShotSeconds a shot (14 s), online and against the computer, the same in both (owner, 4 Dec 3:33 PM).
         // It was the scene's 20. Awake already copied the scene value, so set both.
         // A tournament match: its own turn length (admin panel, env TurnSeconds), as the phones read it from the tournament's page.
         float shot = TournamentSeats.TurnSeconds(ShotSeconds);
