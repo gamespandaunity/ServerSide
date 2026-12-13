@@ -674,6 +674,9 @@ public class MirrorNetwork : NetworkManager
         // Teen Patti settles per hand and had no drop handling at all: give the seat a grace period, then it quits.
         if (NetworkServer.active && TeenPattiNNetworkManager.instance != null)
             TeenPattiNNetworkManager.instance.ServerSeatDisconnected(conn);
+        // A Poker tournament match: a player away too long loses it (TournamentChips).
+        if (NetworkServer.active && TournamentChips.IsPoker)
+            TournamentChips.ServerSeatDisconnected(conn);
         // More than 2 players: free the seat (a reconnect binds it again in CmdSetPlayerData).
         if (NetworkServer.active && conn != null && MatchSeats.Active)
         {

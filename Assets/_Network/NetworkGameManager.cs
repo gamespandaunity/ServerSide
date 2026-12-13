@@ -1544,6 +1544,22 @@ public class NetworkGameManager : NetworkBehaviour
         }
     }
 
+    // ─── Tournament chips (Teen Patti, Poker) ─────────────────────────────────
+
+    /// <summary>
+    /// Server -> phones, Teen Patti / Poker tournament match (TournamentChips): both seats' match chips after each hand,
+    /// and the match time left in seconds (-1 before the clock starts). A phone starts its next hand from its own number
+    /// instead of the wallet. Same signature in the app's copy of this class, so Mirror matches the two; a ClientRpc,
+    /// not a SyncVar, so phones of an older build keep this class's SyncVar layout.
+    /// </summary>
+    [ClientRpc]
+    public void RpcTournamentChips(string seat0, long chips0, string seat1, long chips1, int secondsLeft) { }
+
+    /// <summary>Server -> phones: the Teen Patti / Poker tournament match is over (TournamentChips.End). The app shows
+    /// the result and goes back to the bracket.</summary>
+    [ClientRpc]
+    public void RpcTournamentChipsOver(string winnerId, string reason, string seat0, long chips0, string seat1, long chips1) { }
+
     // ─── Poker ─────────────────────────────────────────────────────────────────
 
     [SyncVar] public int syncedPokerRoomState;

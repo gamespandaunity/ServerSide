@@ -97,8 +97,8 @@ public static class TournamentSeats
     /// True (and logged) when <paramref name="url"/> would open or settle a casino round in a tournament match. Teen Patti
     /// and Poker settle every hand in the players' wallets (/casinos/create-new-round, /casinos/handle-rounds, keyed on the
     /// match's transaction id), but a tournament match has no stake: its chips are match chips only and the player pays
-    /// only the entry fee (doc of 11 Dec, part A 1). Until those two games have a tournament mode (starting chips, one match
-    /// winner), this server never moves wallet coins for a tournament's hands.
+    /// only the entry fee (doc of 11 Dec, part A 1). Their tournament mode (TournamentChips, 14 Dec) counts each hand in
+    /// match chips and opens no casino round; this stays as the backstop, so no tournament hand ever moves wallet coins.
     /// </summary>
     public static bool BlocksWalletRound(string url)
     {

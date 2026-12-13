@@ -172,6 +172,7 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
         serverPacked.Clear();
         TPLog.Change("TeenPattiNNetworkManager", "handId", "Hand " + handId + " opened (" + why + ")");
         if (MatchFlow.Enabled) MatchFlow.Begin(FlowGame, $"game started — hand {handId}, {FlowSeatName(TPSeat.Creator)} vs {FlowSeatName(TPSeat.Joiner)}, boot {(Pot.instance != null ? Pot.instance.startPotAmount.ToString() : "?")}");
+        TournamentChips.HandBegan();
     }
 
     /// <summary>Closes the hand exactly once. Returns false if it was already closed, so every
@@ -268,6 +269,13 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
             return;
         }
 
+        // A tournament match plays for match chips: no casino round, no wallet (TournamentChips).
+        if (TournamentChips.Active)
+        {
+            ServerSettleTournamentHand(forcedWinner, why);
+            return;
+        }
+
         string roundId = staticVariables.CurrentRoundID;
         if (string.IsNullOrEmpty(roundId))
         {
@@ -349,6 +357,28 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
                 settledForHandId = -1;
                 TPLog.Warn("TeenPattiNNetworkManager", "Round " + roundId + " REJECTED by the backend: " + rejected);
             }, withSettlementAuth: true));
+    }
+
+    /// <summary>A tournament hand: the same winner and stakes as an ordinary hand, counted in the match's chips
+    /// (TournamentChips) instead of the wallets. Once per hand.</summary>
+    [Server]
+    void ServerSettleTournamentHand(TPSeat forcedWinner, string why)
+    {
+        TPSeat winner = forcedWinner != TPSeat.None ? forcedWinner : ServerDecideWinner();
+        if (winner == TPSeat.None)
+        {
+            TPLog.Warn("TeenPattiNNetworkManager", "Tournament hand " + handId + " NOT counted (" + why + ") - no winner could be decided");
+            return;
+        }
+        System.Numerics.BigInteger creatorStake = SeatStake(TPSeat.Creator), joinerStake = SeatStake(TPSeat.Joiner);
+        if (creatorStake < 0) creatorStake = 0;
+        if (joinerStake < 0) joinerStake = 0;
+        settledForHandId = handId;
+        TPLog.Change("TeenPattiNNetworkManager", "settlement", "Tournament hand " + handId + " won by " + winner + " (" + creatorStake
+            + " + " + joinerStake + ") because " + why + " - match chips, no wallet");
+        if (MatchFlow.Enabled)
+            MatchFlow.Log(FlowGame, $"{FlowSeatName(winner)} wins pot {creatorStake + joinerStake} ({why}) — tournament chips");
+        TournamentChips.HandSettled(winner == TPSeat.Creator ? 0 : 1, creatorStake, joinerStake, why);
     }
 
     /// <summary>The showdown, decided from serverHands. Mirrors the client's own comparison
@@ -1068,6 +1098,8 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
         // showdown that would normally settle it is never going to happen now.
         ServerSettleHand(leaver == TPSeat.Creator ? TPSeat.Joiner : TPSeat.Creator, leaver + " quit the match");
         ServerEndHand(leaver + " quit the match");
+
+        TournamentChips.SeatLeft(leaver == TPSeat.Creator ? 0 : 1, "left the match");
 
         string leaverId = PlayerIdForSeat(leaver);
         TPLog.Change("TeenPattiNNetworkManager", "quit", leaver + " (playerId '" + leaverId

@@ -381,6 +381,10 @@ namespace POKER
                 PokerStatesManager.Instance.UpdateDIndex();
                 PokerManager.Instance.SettingRandomCardsArrayToRoomProperty();
 
+                // A tournament match: its blinds (the phones post them), and the hand counts in match chips (TournamentChips).
+                if (TournamentChips.Active)
+                    LocalSettings.MinBetAmount = TournamentChips.BigBlind;
+                TournamentChips.HandBegan();
                 PokerFlow.Hand++;
                 if (PokerFlow.Hand == 1)
                     MatchFlow.Begin("Poker", $"game started — {PokerFlow.Players()}");
@@ -461,7 +465,8 @@ namespace POKER
             });
             ////Constants_M.Log("Round id is about to create");
 
-            if (MatchHandler.isOffline() || NetworkServer.active)
+            // A tournament match plays for match chips: no casino round (TournamentChips).
+            if (MatchHandler.isOffline() || (NetworkServer.active && !TournamentChips.Active))
             {
                 // Reset so stale IDs from a previous round are never re-used
                 staticVariables.CurrentRoundID = null;

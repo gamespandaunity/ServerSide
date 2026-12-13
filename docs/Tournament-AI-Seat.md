@@ -73,8 +73,8 @@ for Ludo. What each game reads now:
 | Snooker (15) | yes (`SnokerNetwork.ShotSeconds`) | yes | seat 0 | – | **no** | **no** |
 | Cricket (13) | no turn clock (auto-bowl 10 s) | no clock (overs) | seat 0 | `Overs` / `overs` | **no** | **no** |
 | Carrom (4) | yes (`totalTime`, sent to the phones) | yes | seat 0 | `Boards` **not played** (one board) | **no** | **no** |
-| Teen Patti (3) | no | no | – | **no** | **no** | **no** |
-| Poker (8) | no | no | – | **no** | **no** | **no** |
+| Teen Patti (3) | no (the game's own turn) | yes (default 10 min) | seat 0 | `StartingChips`, `Boot`, `ChaalLimit` | walkover | **no** |
+| Poker (8) | no (the game's own turn) | yes (default 10 min) | seat 0 | `StartingChips`, `SmallBlind`, `BigBlind` | walkover | **no** |
 
 - **Tie:** in a tournament `ApiAndRoomManager.DrawChallenge` never reports a draw: seat 0 (the creator) wins the tie, as in
   Ludo and Snake & Ladder. The backend's `TieBreak` (Carrom `EXTRA_BOARD`, Cricket `SUPER_OVER`, Snooker
@@ -84,11 +84,17 @@ for Ludo. What each game reads now:
 - **AI seat:** only Ludo and Snake & Ladder (`AiSeat`). With `AiSeat` set for another game the server logs an error and
   waits for two phones, so that match ends as the backend's no-show. Each game needs its own server AI (8 Ball and
   Snooker have an offline AI, Cricket an offline auto-play, Carrom none).
-- **Teen Patti, Poker:** their 2-player game settles every hand in the wallets (`/casinos/create-new-round`,
-  `/casinos/handle-rounds`) and has no match winner. In a tournament this server sends no casino call
-  (`TournamentSeats.BlocksWalletRound`), and the app does not open their matches yet. They need a tournament mode:
-  `StartingChips` as match chips, `Boot` / `ChaalLimit` or the blinds, and one match winner (chips at the end, or the
-  last player with chips).
+- **Teen Patti, Poker (14 Dec, `Assets/_Network/TournamentChips.cs`):** a tournament match plays for match chips only.
+  No casino round is opened and no wallet coin moves (`TournamentSeats.BlocksWalletRound` stays as the backstop). Both
+  players start with `StartingChips` (`starting_chips`, default 1000). Teen Patti: boot `Boot` (`boot`, default 10),
+  chaal limit `ChaalLimit` (`chaal_limit`, default boot x 256). Poker: blinds `SmallBlind` / `BigBlind` (`small_blind` /
+  `big_blind`, default 10 / 20; the game posts big blind / 2 as the small blind). The phones read the same values from the
+  tournament page's `game_settings`. After each hand the server counts the pot to its winner (Teen Patti: the stakes of
+  `SeatStake`, Poker: `syncedPokerHandBet`) and sends both counts to the phones (`NetworkGameManager.RpcTournamentChips`).
+  The match ends when a player has less than the boot / big blind (the other wins), at `MatchMinutes` (default 10; the
+  hand on the table is played out, at most 90 s, then most chips wins, tie seat 0), or when a player leaves (Teen Patti:
+  exit or 30 s away; Poker: 30 s away). The winner is reported as in every game (`WinnerLossChallenge`) and the phones
+  get `RpcTournamentChipsOver`. `AiSeat` set: walkover for the player who comes.
 
 ## Local test
 

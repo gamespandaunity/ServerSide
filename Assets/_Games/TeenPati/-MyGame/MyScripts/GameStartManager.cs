@@ -459,6 +459,12 @@ namespace TeenPattiGame
         /// The request carries the deployment auth key, which never ships in the APK.</summary>
         public void OpenCasinoRound()
         {
+            // A tournament match plays for match chips: no casino round (TournamentChips, TournamentSeats.BlocksWalletRound).
+            if (TournamentChips.Active)
+            {
+                TPLog.Flow("GameStartManager", "Tournament match -> no casino round, the hand is counted in match chips");
+                return;
+            }
             string challengeId = CasinoChallengeId();
             if (string.IsNullOrEmpty(challengeId))
             {

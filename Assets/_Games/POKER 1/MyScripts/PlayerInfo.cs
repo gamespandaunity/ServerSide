@@ -1476,6 +1476,14 @@ namespace POKER
             BigInteger first = creator != null ? LocalSettings.StringToBigInteger(creator.syncedPokerHandBet) : 0;
             BigInteger second = joiner != null ? LocalSettings.StringToBigInteger(joiner.syncedPokerHandBet) : 0;
 
+            // A tournament match plays for match chips: the same winner and stakes, counted by TournamentChips.
+            if (TournamentChips.Active)
+            {
+                bool creatorWon = ngm != null && ngm.creatorData != null ? PlayerId.Same(ownerPlayerId, ngm.creatorData.playerId) : this == creator;
+                TournamentChips.HandSettled(creatorWon ? 0 : 1, first, second, "poker hand");
+                return;
+            }
+
             PlayerTurnManager.Instance.ServerWatchRoundSettle(
                 staticVariables.CurrentRoundID,
                 PlayerId.Normalize(ownerPlayerId),
