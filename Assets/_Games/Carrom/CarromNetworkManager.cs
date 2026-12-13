@@ -130,10 +130,17 @@ public class CarromNetworkManager : NetworkBehaviour
         if (gameEnded) yield break;
         // Winner by the board: the creator plays White (home score), the joiner Black (away score) — see the colour
         // rule further down. NetworkGameManager's creator/joiner Scores are never updated by Carrom, so they always
-        // said 0–0 and the creator won every timed-out match. Level → the creator, as before.
+        // said 0–0 and the creator won every timed-out match.
+        // QA 11 Dec (Carrom draw payout, Wasi's app-side change ported 13 Dec): a level board settled as "creator wins the
+        // tie" (the creator got the pot, the joiner lost the stake) while both phones showed DRAW / "Bet Returned" from
+        // the same level scores. Outside a tournament a level board is now a draw (both stakes back); a tournament match
+        // still needs one winner, so there the tie stays with the creator (seat 0), as DrawChallenge does too.
         int whiteScore = BEKStudio.GameController.currentHomeScore, blackScore = BEKStudio.GameController.currentAwayScore;
-        BEKStudio.GameController.Instance.gameWinner = blackScore > whiteScore ? NetworkGameManager.Instance.joinerData.playerId : NetworkGameManager.Instance.creatorData.playerId;
-        MatchFlow.Log("Carrom", $"match time over — board {BEKStudio.GameController.FlowScores()}" + (whiteScore == blackScore ? ", level — creator wins the tie" : ""));
+        bool levelBoard = whiteScore == blackScore;
+        bool drawn = levelBoard && !TournamentSeats.Active;
+        BEKStudio.GameController.Instance.gameWinner = drawn ? "draw"
+            : blackScore > whiteScore ? NetworkGameManager.Instance.joinerData.playerId : NetworkGameManager.Instance.creatorData.playerId;
+        MatchFlow.Log("Carrom", $"match time over — board {BEKStudio.GameController.FlowScores()}" + (drawn ? ", level — a draw" : levelBoard ? ", level — creator (seat 0) wins the tournament tie" : ""));
         MatchFlow.SendResult(BEKStudio.GameController.Instance.gameWinner, "match time over", BEKStudio.GameController.FlowScores());
         BEKStudio.GameController.currentHomeScore = 0;
         BEKStudio.GameController.currentAwayScore = 0;
