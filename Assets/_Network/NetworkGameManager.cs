@@ -1331,9 +1331,22 @@ public class NetworkGameManager : NetworkBehaviour
 
     const float AI_WALKOVER_DELAY_SECONDS = 8f;
 
+    /// <summary>A game whose result its server can already see (Cricket's finished chase) names the real winner here before
+    /// a disconnect decides the match: given the would-be disconnect winner, returns the decided winner or null.</summary>
+    public static System.Func<string, string> DisconnectWinnerOverride;
+
     [Server]
     public void SetDisconnectWinner(string winnerId, NetworkConnectionToClient lateConn = null, int cause = DISCONNECT_WIN_GENERIC)
     {
+        if (!_disconnectWinnerDeclared && DisconnectWinnerOverride != null)
+        {
+            string decided = DisconnectWinnerOverride(winnerId);
+            if (!string.IsNullOrEmpty(decided) && !PlayerId.Same(decided, winnerId))
+            {
+                Debug.Log($"[NetworkGameManager] The match was already decided for {decided}; not {winnerId} by disconnect.");
+                winnerId = decided;
+            }
+        }
         Debug.Log($"[NetworkGameManager] Player {winnerId} wins by disconnect (cause {cause})");
         if (_disconnectWinnerDeclared)
         {

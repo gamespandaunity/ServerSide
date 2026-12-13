@@ -362,6 +362,13 @@ public class CricketNetworkManager : NetworkBehaviour
             }
         }
         bool _inningsChangedThisPush = innings != syncedCurrentInnings;
+        // A tournament's overs, learnt from the first innings when the server has no env Overs: t1 is the side that batted
+        // first once innings 2 starts (t0 is the batting side by contract). See ServerBallLimit.
+        if (_inningsChangedThisPush && innings == 1 && t1Wickets < 10 && t1Balls > 0 && TournamentSeats.Active)
+        {
+            _firstInningsBalls = t1Balls;
+            MatchFlow.Log("Cricket", $"tournament match: first innings took {t1Balls} balls, the chase ends there too");
+        }
         if (_inningsChangedThisPush)
             MatchFlow.Log("Cricket", innings <= 0
                 ? "innings 1 starts"
@@ -1444,12 +1451,14 @@ public class CricketNetworkManager : NetworkBehaviour
     {
         ConstantsData_M.MpLog($"[CricketNetworkManager][OnStartServer] Server build stamp {BuildStamp.Timestamp}.");
         ConstantsData_M.MpLog("[CricketNetworkManager][OnStartServer] Subscribing to disconnect event.");
+        NetworkGameManager.DisconnectWinnerOverride = _ => this != null ? ServerSettleFinishedChase("player left after the last ball") : null;
         NetworkServer.OnDisconnectedEvent += OnClientDisconnectedFromServer;
     }
 
     public override void OnStopServer()
     {
         ConstantsData_M.MpLog("[CricketNetworkManager][OnStopServer] Unsubscribing from disconnect event.");
+        NetworkGameManager.DisconnectWinnerOverride = null;
         NetworkServer.OnDisconnectedEvent -= OnClientDisconnectedFromServer;
     }
 
@@ -1559,6 +1568,7 @@ public class CricketNetworkManager : NetworkBehaviour
     [Server]
     private void ServerAnnounceVictory(string playerId, string reaosn)
     {
+        ServerSettleFinishedChase("disconnect claim after the last ball");   // a finished chase is decided by the score
         if (!string.IsNullOrEmpty(_announcedWinner) && !PlayerId.Same(_announcedWinner, playerId))
         {
             ConstantsData_M.MpLog($"[CricketNetworkManager][CmdAnnounceVictory] claim by {playerId} ignored: the match already ended ({_announcedWinner}).");
@@ -1914,6 +1924,47 @@ public class CricketNetworkManager : NetworkBehaviour
     // CmdCorrectBallState: target chased, chasing side all out, and the overs used up. Once per match.
     private int _matchBallLimit = -1;
     private bool _resultReported;
+    private int _firstInningsBalls = -1;   // a tournament's first innings length (balls), when it was not all out
+    private string _chaserId;              // the player batting in innings 2 (the last CmdCorrectBallState sender then)
+
+    /// <summary>
+    /// The balls per innings the server ends the chase at. Staging 13 Dec (QA Cricket 4P, 1 over): both semis were
+    /// recorded with the LOSER as winner. The phones play the tournament's overs (TournamentMatch.ApplyCricketOvers fills
+    /// every slot of their overs table), but CmdSetOver only carries an index, which this server read from its own stock
+    /// table (many overs), and no env Overs came - so "overs complete" never fired, the server reported nothing, the
+    /// winner's phone left first and the disconnect path paid the player who stayed. In a tournament: env Overs first,
+    /// else the length of the first innings (a full innings is exactly the overs), else the CmdSetOver table.
+    /// </summary>
+    int ServerBallLimit()
+    {
+        int tournamentOvers = TournamentSeats.Setting("Overs", "overs", 0);
+        if (tournamentOvers > 0) return Mathf.Clamp(tournamentOvers, 1, 20) * 6;
+        if (TournamentSeats.Active && _firstInningsBalls > 0) return _firstInningsBalls;
+        return _matchBallLimit;
+    }
+
+    /// <summary>
+    /// The chase is over (balls used up or 10 wickets) but no result went out yet: report it from the server's own
+    /// scores. Called when a player claims a disconnect win or the away clock settles, so a phone that leaves after
+    /// the last ball never decides a finished tournament match. Tournament only. Returns the decided winner or null.
+    /// </summary>
+    [Server]
+    string ServerSettleFinishedChase(string why)
+    {
+        if (!TournamentSeats.Active) return null;
+        if (!_resultReported && syncedCurrentInnings == 1 && !string.IsNullOrEmpty(_chaserId))
+        {
+            int limit = ServerBallLimit();
+            int runs = syncedMatchScores, wkts = syncedMatchWickets, balls = syncedMatchBalls;
+            bool over = runs > syncedTeam1Scores || wkts >= 10 || (limit > 0 && balls >= limit);
+            if (over)
+            {
+                string winner = runs > syncedTeam1Scores ? _chaserId : runs == syncedTeam1Scores ? "draw" : FlowOpponentId(_chaserId);
+                ServerReportCricketResult(winner, $"{why}: chase over at {syncedTeam1Scores}/{syncedTeam1Wickets} vs {runs}/{wkts} ({balls} balls)");
+            }
+        }
+        return _resultReported && !string.IsNullOrEmpty(_announcedWinner) && _announcedWinner != "draw" ? _announcedWinner : null;
+    }
 
     [Server]
     private void ServerReportCricketResult(string winnerId, string why)
@@ -3442,9 +3493,11 @@ public class CricketNetworkManager : NetworkBehaviour
         }
         if (syncedCurrentInnings == 1)
         {
+            _chaserId = senderId;
+            int ballLimit = ServerBallLimit();
             string ending = null, winner = null;
             if (scores > syncedTeam1Scores) { winner = senderId; ending = "target chased"; }
-            else if (wickets >= 10 || (_matchBallLimit > 0 && matchBalls >= _matchBallLimit))
+            else if (wickets >= 10 || (ballLimit > 0 && matchBalls >= ballLimit))
             {
                 ending = wickets >= 10 ? "chasing side all out" : "overs complete";
                 winner = scores == syncedTeam1Scores ? "draw" : FlowOpponentId(senderId);
