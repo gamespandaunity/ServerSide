@@ -350,6 +350,7 @@ public class MyEightBallNetwork : NetworkBehaviour
                 MatchFlow.Begin("8 Ball", $"game started — {MatchFlow.Who(player1Id)} (creator) vs {MatchFlow.Who(player2Id)} (joiner)");
                 MatchFlow.Log("8 Ball", $"toss: {FlowWho(currentTurnId)} breaks");
                 RpcNotifyTurnSet(currentTurnId);
+                ServerStartMatchClock();
                 ServerSetControlState(EightBallShotPhase.Aiming, true);
 
                 yield break;
@@ -4315,6 +4316,83 @@ public class MyEightBallNetwork : NetworkBehaviour
         {
             MirrorNetwork.Instance.edgegapAPIClient.CleanupServer(NetworkGameManager.Instance.currentServerRequestId);
         });
+    }
+
+    // ---- Tournament match time ----
+    // Staging 13 Dec (QA 8 Ball 4P final, 5 min match time): 8 Ball had no match clock, the frame ran 12+ minutes and
+    // the deployment was closed with no result, so the backend put the final "Under review". Like Snooker and Carrom
+    // (AiSeat.MatchSeconds), a tournament match (env MatchMinutes) now ends at its match time. Without MatchMinutes
+    // nothing changes: a frame lasts until the 8-ball.
+    private bool _matchClockStarted;
+    // Server only: a new SyncVar would break the SyncVar order the phones (same script, older build) expect.
+    private int matchSecondsLeft = -1;   // -1: no match clock (not a tournament)
+
+    [Server]
+    private void ServerStartMatchClock()
+    {
+        int seconds = AiSeat.MatchSeconds(0);
+        if (seconds <= 0 || _matchClockStarted) return;
+        _matchClockStarted = true;
+        StartCoroutine(ServerMatchClock(seconds));
+    }
+
+    [Server]
+    private System.Collections.IEnumerator ServerMatchClock(int seconds)
+    {
+        matchSecondsLeft = seconds;
+        MatchFlow.Log("8 Ball", $"match clock started: {seconds / 60} min");
+        while (matchSecondsLeft > 0 && !isGameOver)
+        {
+            // Held while a player is missing or away (the phones show the waiting panel) or the match is paused, as
+            // Snooker's clock is.
+            while (!isGameOver && NetworkGameManager.Instance != null && (NetworkGameManager.Instance.currentPlayerCount < 2
+                   || NetworkGameManager.Instance.IsPaused || AwayClock.Running))
+                yield return new WaitForSecondsRealtime(0.5f);
+            yield return new WaitForSecondsRealtime(1f);
+            matchSecondsLeft--;
+        }
+        if (isGameOver) yield break;
+        // Let the shot on the table finish (its pots count), at most 30 s.
+        float waited = 0f;
+        while (!isGameOver && waited < 30f && (shotPhase == (int)EightBallShotPhase.Simulating || shotPhase == (int)EightBallShotPhase.Resolving))
+        {
+            yield return new WaitForSecondsRealtime(0.25f);
+            waited += 0.25f;
+        }
+        if (isGameOver) yield break;
+        string winner = ServerTimeUpWinner(out string why);
+        _flowWinReason = "match time over (" + why + ")";
+        MatchFlow.Log("8 Ball", $"match time over — {FlowWho(winner)} wins ({why})");
+        ServerDeclareGameWin(winner);
+    }
+
+    /// <summary>The time-up winner: the player with more balls of their own group potted. Before the groups are
+    /// assigned (or with equal counts) it is a draw on the table, and the creator (player 1) wins it, as Snooker's
+    /// clock gives an equal score to the creator.</summary>
+    [Server]
+    private string ServerTimeUpWinner(out string why)
+    {
+        int solids = 0, stripes = 0;
+        var balls = poolMessenger != null && poolMessenger.gameManager != null ? poolMessenger.gameManager.allBalls : null;
+        if (balls != null)
+            for (int i = 1; i < balls.Length; i++)
+            {
+                var b = balls[i];
+                if (b == null || !(b.inPocket || b.position.y < -0.5f)) continue;
+                if (AightBallPoolGameLogic.isSolidsBall(i)) solids++;
+                else if (AightBallPoolGameLogic.isStripesBall(i)) stripes++;
+            }
+        int Potted(string pid)
+        {
+            foreach (var kv in ballTypeByPlayerId)
+                if (PlayerId.Same(kv.Key, pid)) return kv.Value == 1 ? solids : kv.Value == 2 ? stripes : -1;
+            return -1;
+        }
+        int p1 = Potted(player1Id), p2 = Potted(player2Id);
+        if (p1 < 0 || p2 < 0) { why = $"groups not assigned, solids {solids} / stripes {stripes}: creator wins the draw"; return player1Id; }
+        if (p2 > p1) { why = $"{p2} balls to {p1}"; return player2Id; }
+        why = p1 > p2 ? $"{p1} balls to {p2}" : $"{p1} balls each: creator wins the draw";
+        return player1Id;
     }
 
     [Server]
