@@ -79,6 +79,9 @@ public class MirrorPlayerPrefab : NetworkBehaviour
         playerData.isCreator = isCreator;
         AssignPlayerRole(sender, playerData, isCreator);
         TargetConfirmRole(sender, isCreator);
+
+        // A tournament AI seat in a game this server cannot play: the player who came wins by walkover (AiSeat).
+        if (AiSeat.WalkoverPending) NetworkGameManager.Instance.ServerWalkoverAgainstAi(playerData.playerId, sender);
     }
 
     /// <summary>

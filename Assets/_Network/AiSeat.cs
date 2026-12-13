@@ -30,7 +30,7 @@ public static class AiSeat
     const int TicketTries = 5;
     const float TicketRetrySeconds = 3f;
 
-    static bool read, active, seated;
+    static bool read, active, walkover, seated;
     static string id, name;
     static int seat, matchMinutes;
     static Skill level;
@@ -44,7 +44,12 @@ public static class AiSeat
         if (string.IsNullOrEmpty(aiSeat)) return;
         int.TryParse(Env("GameId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int game);
         active = (aiSeat == "0" || aiSeat == "1") && (game == Ludo || game == Snake) && !MatchSeats.Active && !TableEnv.IsTable;
-        if (!active)
+        // Staging 13 Dec (8 Ball, Snooker, Cricket, Carrom tournaments): the backend fills an empty bracket place with an
+        // AI player in every game, but this server can play it only in Ludo and Snake & Ladder. The phone waited for an
+        // opponent that never came and the semi-final stayed "playing" for good. Elsewhere the AI does not play: the
+        // player who turns up wins by walkover (WalkoverPending, MirrorPlayerPrefab).
+        walkover = !active && (aiSeat == "0" || aiSeat == "1") && !MatchSeats.Active && !TableEnv.IsTable;
+        if (!active && !walkover)
         {
             Debug.LogError($"[AiSeat] AiSeat={aiSeat}, but this server cannot play that seat of game {game} (seat 0 or 1 of 2-player Ludo and Snake & Ladder only) - waiting for two phones.");
             return;
@@ -53,7 +58,8 @@ public static class AiSeat
         name = Env("AiName");
         level = ParseLevel(Env("AiLevel"));
         id = PublicId(Env("SeatsJson"), seat);
-        Debug.Log($"[AiSeat] This server plays seat {seat}: {Name} ({id}), level {level}.");
+        if (walkover) Debug.LogWarning($"[AiSeat] Game {game} has no AI player: {Name} ({id}) in seat {seat} does not play, the phone's player wins by walkover.");
+        else Debug.Log($"[AiSeat] This server plays seat {seat}: {Name} ({id}), level {level}.");
     }
 
     static string Env(string key)
@@ -114,6 +120,13 @@ public static class AiSeat
     public static string Id { get { Read(); return id; } }
     public static string Name { get { Read(); return string.IsNullOrEmpty(name) ? "Player" : name; } }
     public static Skill Level { get { Read(); return level; } }
+
+    /// <summary>A tournament AI seat in a game this server cannot play (8 Ball, Snooker, Cricket, Carrom, ...): the phone's
+    /// player wins by walkover once connected (MirrorPlayerPrefab.WalkoverAgainstAi).</summary>
+    public static bool WalkoverPending { get { Read(); return walkover; } }
+
+    /// <summary>The AI seat's public id in a walkover match (who loses), else null.</summary>
+    public static string WalkoverLoserId { get { Read(); return walkover ? id : null; } }
 
     /// <summary>The player <paramref name="playerId"/> is the one this server plays.</summary>
     public static bool Is(string playerId) => Active && PlayerId.Same(playerId, id);

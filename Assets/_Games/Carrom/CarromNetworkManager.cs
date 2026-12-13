@@ -1751,7 +1751,9 @@ public class CarromNetworkManager : NetworkBehaviour
     /// <summary>Higher board score wins, equal is a draw - what the result screens show.</summary>
     private static string ScoreWinner()
     {
-        if (BEKStudio.GameController.currentHomeScore == BEKStudio.GameController.currentAwayScore) return "draw";
+        // A tournament match needs one winner: a level board goes to the creator (seat 0), as at time-up (ServerCountdown).
+        if (BEKStudio.GameController.currentHomeScore == BEKStudio.GameController.currentAwayScore)
+            return TournamentSeats.Active ? NetworkGameManager.Instance?.creatorData?.playerId ?? "draw" : "draw";
         return BEKStudio.GameController.currentHomeScore > BEKStudio.GameController.currentAwayScore
             ? NetworkGameManager.Instance?.creatorData?.playerId
             : NetworkGameManager.Instance?.joinerData?.playerId;

@@ -1301,6 +1301,36 @@ public class NetworkGameManager : NetworkBehaviour
         else RpcSetDisconnectWinCause(_disconnectWinCause);
     }
 
+    bool _aiWalkoverStarted;
+
+    /// <summary>
+    /// Staging 13 Dec: a tournament AI seat in a game this server cannot play (AiSeat.WalkoverPending). The player who
+    /// connected wins by walkover, a few seconds after joining so the match scene has loaded and shows the result. The
+    /// AI's place gets its id so the result names both players.
+    /// </summary>
+    [Server]
+    public void ServerWalkoverAgainstAi(string winnerId, NetworkConnectionToClient conn)
+    {
+        if (_aiWalkoverStarted || string.IsNullOrEmpty(winnerId)) return;
+        _aiWalkoverStarted = true;
+        StartCoroutine(WalkoverAgainstAi(winnerId, conn));
+    }
+
+    IEnumerator WalkoverAgainstAi(string winnerId, NetworkConnectionToClient conn)
+    {
+        yield return new WaitForSecondsRealtime(AI_WALKOVER_DELAY_SECONDS);
+        string loser = AiSeat.WalkoverLoserId;
+        if (creatorData == null || string.IsNullOrEmpty(creatorData.playerId))
+            creatorData = new NetworkPlayerData { playerId = loser, playerName = AiSeat.Name, isCreator = true };
+        else if (joinerData == null || string.IsNullOrEmpty(joinerData.playerId))
+            joinerData = new NetworkPlayerData { playerId = loser, playerName = AiSeat.Name, isCreator = false };
+        Debug.Log($"[AiSeat] Walkover: {winnerId} beats {AiSeat.Name} ({loser}), which this game cannot play.");
+        MatchFlow.Log("Tournament", $"walkover — {MatchFlow.Who(winnerId)} beats the AI seat (no AI player in this game)");
+        SetDisconnectWinner(winnerId, conn != null && conn.isReady ? conn : null, DISCONNECT_WIN_ABANDONED);
+    }
+
+    const float AI_WALKOVER_DELAY_SECONDS = 8f;
+
     [Server]
     public void SetDisconnectWinner(string winnerId, NetworkConnectionToClient lateConn = null, int cause = DISCONNECT_WIN_GENERIC)
     {
