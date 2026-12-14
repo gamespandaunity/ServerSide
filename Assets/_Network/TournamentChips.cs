@@ -148,12 +148,32 @@ public static class TournamentChips
         return stake >= have ? have : (long)stake;
     }
 
-    /// <summary>The player of <paramref name="seat"/> left the match (exit, or away too long): the other one wins.</summary>
+    /// <summary>The player of <paramref name="seat"/> left the match (exit, or away too long): the other one wins -
+    /// unless no hand was dealt and the other seat is not here. Its id comes from the deployment (SeatId), so it
+    /// would win a match it never joined (Poker final eb950bec, 14 Dec: the player who came waited, gave up when the
+    /// join time ended, and the absent one was made champion). The backend's no-show rule decides that match.</summary>
     [Server]
     public static void SeatLeft(int seat, string why)
     {
         if (!Active || over) return;
-        End(seat == 0 ? 1 : 0, why);
+        int other = seat == 0 ? 1 : 0;
+        if (handNo == 0 && !SeatConnected(other))
+        {
+            Debug.Log($"[TournamentChips] {Who(seat)} {why} before the first hand, and {Who(other)} never sat down - " +
+                      "nothing reported; the no-show rule decides this match.");
+            if (MatchFlow.Enabled) MatchFlow.Log(Game, $"{Who(seat)} {why} before the first hand; {Who(other)} not here - no result from the server");
+            return;
+        }
+        End(other, why);
+    }
+
+    /// <summary>A player is connected on <paramref name="seat"/> right now.</summary>
+    static bool SeatConnected(int seat)
+    {
+        var ngm = NetworkGameManager.Instance;
+        if (ngm == null) return false;
+        var conn = seat == 0 ? ngm.CreatorRef : ngm.JoinerRef;
+        return conn != null && NetworkServer.connections.ContainsKey(conn.connectionId);
     }
 
     /// <summary>Poker: a connection dropped. Its seat has <see cref="DropGraceSeconds"/> to come back, else it leaves
