@@ -2113,12 +2113,12 @@ namespace POKER
         public void BetStartAmountBetRPC(string pokerCurrentBetAmount, string ViewID)
         {
             BigInteger betAmount = LocalSettings.StringToBigInteger(pokerCurrentBetAmount);
-            int viewID = int.Parse(ViewID);
+            string viewID = ViewID;   // the seat owner's public ID online
             //Debug.LogError("Check View ID...1..." + viewID + "...Check AMount...." + betAmount);
             if (!MatchHandler.isOffline())
             {
                 "idhr aarha hai hai code bhai".Show();
-                if (viewID == int.Parse(UIManager.Instance.GetMyPlayerInfo().ownerPlayerId))
+                if (PlayerId.Same(viewID, UIManager.Instance.GetMyPlayerInfo().ownerPlayerId))
                 {
                     "chal ja na".Show();
                     //Debug.LogError("Check View ID...2..." + viewID + "...Check AMount...." + betAmount);
@@ -2147,13 +2147,13 @@ namespace POKER
             //        }
             //    }
             //}
-            StartCoroutine(UpdateCash(viewID));
+            StartCoroutine(UpdateCash(ViewID));
 
         }
         public void BetStartAmountBetAI(string pokerCurrentBetAmount, string ViewID)
         {
             BigInteger betAmount = LocalSettings.StringToBigInteger(pokerCurrentBetAmount);
-            int viewID = int.Parse(ViewID);
+            int viewID = int.TryParse(ViewID, out int offlineView) ? offlineView : -1;   // offline seats keep numeric view ids
             //Debug.LogError("Check View ID...1..." + viewID + "...Check AMount...." + betAmount);
 
             "idhr q aarha hai hai code bhai".Show();
@@ -2194,11 +2194,11 @@ namespace POKER
             //        }
             //    }
             //}
-            StartCoroutine(UpdateCash(viewID));
+            StartCoroutine(UpdateCash(ViewID));
 
         }
 
-        IEnumerator UpdateCash(int viewID)
+        IEnumerator UpdateCash(string viewID)
         {
             yield return new WaitForSeconds(0.5f);
 
@@ -2207,7 +2207,7 @@ namespace POKER
             {
                 if (!MatchHandler.isOffline())
                 {
-                    if (int.Parse(item.ownerPlayerId) == viewID)
+                    if (PlayerId.Same(item.ownerPlayerId, viewID))
                     {
 
                         if (playerCustomProperties.GetCustomBigIntegerData(LocalSettings.PlayerPokerTableCashKey) != null)
@@ -2220,7 +2220,7 @@ namespace POKER
                 }
                 else
                 {
-                    if (item.View_ID_Offline == viewID)
+                    if (item.View_ID_Offline.ToString() == viewID)
                     {
                         if (this.gameObject.name != LocalSettings.AI_Name)
                         {

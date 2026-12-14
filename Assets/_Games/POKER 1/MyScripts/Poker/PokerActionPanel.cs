@@ -179,11 +179,9 @@ namespace POKER
             {
                 BootAmount = LocalSettings.MinBetAmount / 2;
             }
-            int viewID = 0;
-            if (!MatchHandler.isOffline())
-                viewID = int.Parse(pInfo.ownerPlayerId);
-            else
-                viewID = (int)pInfo.View_ID_Offline;
+            // Online the seat is named by its owner's public ID (a string since 25 Nov 2026), offline by its view id.
+            // int.Parse of a public ID threw here, so no blind was posted and no first turn given (14 Dec Poker tournament).
+            string viewID = !MatchHandler.isOffline() ? pInfo.ownerPlayerId : pInfo.View_ID_Offline.ToString();
             if (!MatchHandler.isOffline())
             {
                 if (pInfo.IsMine())
@@ -196,7 +194,7 @@ namespace POKER
                 else
                 {
                     //Debug.LogError("Check Total player Amount..." + LocalSettings.GetPokerBuyInChips() + "...Check Bet Cash from Player Payment....." + BootAmount);
-                    pInfo.BetStartAmountBet(BootAmount, viewID.ToString());
+                    pInfo.BetStartAmountBet(BootAmount, viewID);
                     //LocalSettings.SetPokerBuyInChips(-BootAmount);
 
 
@@ -214,7 +212,7 @@ namespace POKER
                 else
                 {
                     Debug.Log(BootAmount + " 0");
-                    pInfo.BetStartAmountBet(BootAmount, viewID.ToString());
+                    pInfo.BetStartAmountBet(BootAmount, viewID);
                 }
 
             }
