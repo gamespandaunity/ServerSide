@@ -31,16 +31,8 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
     // 15 minutes for 2 players; a table of 3-4 gets 25 (QA 19 Oct: 15 minutes was too short for 4 players).
     // Owner 15 Dec 12:29 PM ("ludo four player pe match timer ek ghante ka ... sirf four token ke liye, jo of course gold
-    // wale honge") and 1:22 PM (the 4-token rule elsewhere too: "wahan bhi match time one hour hona chahiye"): a game
-    // played to ALL 4 TOKENS HOME - every 2-seat game, and a 3-4 seat table that picked it - gets an hour, once the
-    // backend keeps the server that long (LongServer). Until then the old times, so nothing changes before that.
-    // A tournament's own match time (env MatchMinutes, AiSeat) still wins on 2 seats.
-    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2
-        ? (WinTokens == 4 && LongServer ? 60 * 60 : 25 * 60)
-        : AiSeat.MatchSeconds(LongServer ? 60 * 60 : 15 * 60);
-
-    /// <summary>The backend keeps this server long enough for an hour on the clock (env ServerMinutes, see below).</summary>
-    static bool LongServer => ServerLifetimeSeconds >= 60 * 60 + LifetimeMarginSeconds;
+    // wale honge"): a 3-4 seat table played to ALL 4 TOKENS HOME gets an hour.
+    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? (WinTokens == 4 ? 60 * 60 : 25 * 60) : AiSeat.MatchSeconds(15 * 60);
 
     /// <summary>
     /// The table's win rule, from the deployment's environment (the backend passes the challenge's win_tokens as
@@ -54,7 +46,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // before that, with time left to send the result (MatchServerApi.ResultDelaySeconds) - QA 22 Oct: a 4-player
     // clock of 25 minutes that only started once all seats had joined never reached 0; the server was stopped first,
     // the phones sat on the board and no winner was reported (everyone was charged).
-    // A game that needs longer (the hour of ALL 4 TOKENS HOME) is told by the backend how long it keeps this server:
+    // A table that needs longer (the hour of ALL 4 TOKENS HOME) is told by the backend how long it keeps this server:
     // env ServerMinutes. Not set = 25, as before, so the clock never outlives the server.
     const float LifetimeMarginSeconds = 120;
     static float ServerLifetimeSeconds
