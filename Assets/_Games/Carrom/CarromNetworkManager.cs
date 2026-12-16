@@ -468,9 +468,19 @@ public class CarromNetworkManager : NetworkBehaviour
     [Command(requiresAuthority = false)]
     public void CmdShoot(float forceMultiplier, Vector2 strikerLocalPosition, float strikerRotationZ, float shootAngle)
     {
-        // Player has committed their shot — freeze the per-turn timer so it
-        // stops draining while the pucks settle and we wait for the opponent.
-        // It is re-armed by StartTurnTimer(...) when the next turn begins.
+        // Bug Reporter 16 Dec (TRN100228446, "why 2 must be 3"): a shot sent in the last moment of a turn reached the
+        // server after its turn timer had already passed the turn on. It was still played, as the NEW turn holder's
+        // shot: the striker and the coins moved, and the pot was scored for the other colour (the joiner's foul
+        // returned two of the creator's white coins). A shot from the other player's baseline is dropped.
+        // (The signature stays as it was: a Command's parameters are part of its Mirror hash, and phones and
+        // servers on different versions must still understand each other's shots.)
+        if (IsShotFromOtherBaseline(strikerLocalPosition.y))
+        {
+            Debug.Log($"[Carrom][Server] Shot at y {strikerLocalPosition.y:F2} dropped: the turn is {PlayercurrentTurnId}'s (it came after the turn passed on).");
+            MatchFlow.Log("Carrom", $"late shot dropped — the turn had already passed on to {MatchFlow.Who(PlayercurrentTurnId)}");
+            return;
+        }
+
         StopTurnTimer();
         lastShooterId = PlayercurrentTurnId;
         StartShotWatchdog(lastShooterId);
@@ -489,6 +499,22 @@ public class CarromNetworkManager : NetworkBehaviour
             });
         }
         // RpcShoot();
+    }
+
+    /// <summary>True when a shot's striker sits on the baseline of the player who does NOT hold the turn.</summary>
+    [Server]
+    private bool IsShotFromOtherBaseline(float shotY)
+    {
+        if (playerPuck == null || string.IsNullOrEmpty(PlayercurrentTurnId)) return false;
+        PlayerPuck pp = playerPuck.GetComponent<PlayerPuck>();
+        var ngm = NetworkGameManager.Instance;
+        if (pp == null || ngm == null || ngm.creatorData == null || ngm.joinerData == null) return false;
+        bool creatorTurn = PlayerId.Same(PlayercurrentTurnId, ngm.creatorData.playerId);
+        bool joinerTurn = PlayerId.Same(PlayercurrentTurnId, ngm.joinerData.playerId);
+        if (creatorTurn == joinerTurn) return false;
+        float mine = creatorTurn ? pp.masterPosition.y : pp.clientPosition.y;
+        float other = creatorTurn ? pp.clientPosition.y : pp.masterPosition.y;
+        return Mathf.Abs(shotY - other) < Mathf.Abs(shotY - mine);
     }
 
     [Server]
