@@ -10,7 +10,9 @@ namespace GamesPanda.Tables
     /// has to be stood up:
     /// - a player plays a hand when seated, connected and holding at least <see cref="minStackToPlay"/>;
     /// - away (disconnected) for <see cref="AwayHandsLimit"/> hands in a row or <see cref="AwayLimit"/> → stood up, reason "away";
-    /// - below the minimum for <see cref="ShortHandsLimit"/> hands in a row (no top-up) → stood up, reason "busted";
+    /// - below the minimum for <see cref="ShortHandsLimit"/> hands in a row, or for <see cref="ShortLimit"/> (no top-up)
+    ///   → stood up, reason "busted". The time limit matters when no hand can start (2 players, one of them short):
+    ///   no hand is played, so the hand count never reaches its limit and the table would wait for nobody;
     /// - asked to leave → stood up after the hand they are in (reason "left").
     /// Standing up = the server calls PATCH /casinos/tables/{tx}/leave with the stack; <see cref="Remove"/> once it is done.
     /// </summary>
@@ -30,10 +32,12 @@ namespace GamesPanda.Tables
             public int AwayHands;
             public int ShortHands;
             public DateTime? AwaySince;
+            public DateTime? ShortSince;
         }
 
         public const int AwayHandsLimit = 2, ShortHandsLimit = 2;
         public static readonly TimeSpan AwayLimit = TimeSpan.FromSeconds(90);
+        public static readonly TimeSpan ShortLimit = TimeSpan.FromSeconds(60);
 
         readonly Seat[] seats;
         readonly long minStackToPlay;
@@ -64,7 +68,12 @@ namespace GamesPanda.Tables
                 mine.AwaySince = null;
                 mine.AwayHands = 0;
                 if (!string.IsNullOrEmpty(name)) mine.Name = name;
-                if (!mine.InHand && stack > 0) mine.Stack = stack;
+                if (!mine.InHand && stack > 0)
+                {
+                    // A top-up: the short count starts again (still short → HandFinished starts a new ShortLimit).
+                    if (stack > mine.Stack) { mine.ShortSince = null; mine.ShortHands = 0; }
+                    mine.Stack = stack;
+                }
                 return null;
             }
             if (seat < 0 || seat >= seats.Length) return $"seat {seat} does not exist";
@@ -153,9 +162,11 @@ namespace GamesPanda.Tables
                 if (s.Stack < minStackToPlay)
                 {
                     if (aHandWasPlayed) s.ShortHands++;
-                    if (s.ShortHands >= ShortHandsLimit) go.Add((s.UserId, s.Stack, "busted"));
+                    s.ShortSince = s.ShortSince ?? now;
+                    if (s.ShortHands >= ShortHandsLimit || now - s.ShortSince.Value >= ShortLimit)
+                        go.Add((s.UserId, s.Stack, "busted"));
                 }
-                else s.ShortHands = 0;
+                else { s.ShortHands = 0; s.ShortSince = null; }
             }
             return go;
         }

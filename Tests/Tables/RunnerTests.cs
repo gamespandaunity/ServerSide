@@ -263,5 +263,31 @@ static partial class Program
             Eq("invalid ticket", r.Out.Last<TableProtocol.Private>("conn:c-X").text, "error");
             Check(r.Table.Seats.Occupied.Count() == 0, "nobody seated");
         });
+        Test("table: a seated player with 0 chips is stood up (busted) after 60 s, then the others deal again", () =>
+        {
+            // QA 16 Dec (TRN100228372): every seat taken, a 0-chip player among them, "Waiting for players" until close.
+            var r = new Rig(false);
+            r.Sit("A", 0, 2000); r.Sit("B", 1, 0);
+            r.Wait(58);
+            Eq(TableRunner.Phase.Waiting, r.Table.State, "no hand with one player able to play");
+            Check(r.Table.Seats.Find("B") != null, "B still has time to top up");
+            r.Wait(3);
+            Check(r.Bank.Calls.Contains("leave B 0 busted"), "B stood up as busted: " + string.Join(" | ", r.Bank.Calls));
+            Check(r.Table.Seats.Find("B") == null, "B's seat is free");
+            r.Sit("C", 1, 2000);
+            r.Wait(5);
+            Eq(TableRunner.Phase.Playing, r.Table.State, "A and C play");
+        });
+        Test("table: a short player who tops up in time is not stood up and is dealt in", () =>
+        {
+            var r = new Rig(false);
+            r.Sit("A", 0, 2000); r.Sit("B", 1, 0);
+            r.Wait(40);
+            r.Bank.Escrow["B"] = 500;   // the backend took the top-up; the phone sends a new ticket
+            r.Sit("B", 1, 500);
+            r.Wait(30);
+            Check(!r.Bank.Calls.Any(c => c.StartsWith("leave")), "nobody stood up: " + string.Join(" | ", r.Bank.Calls));
+            Eq(TableRunner.Phase.Playing, r.Table.State, "A and B play");
+        });
     }
 }
