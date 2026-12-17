@@ -714,7 +714,18 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // QA 7 Dec (Ludo 4P): "Each player is allowed to disconnect only once. 2nd time disconnect = game lost with too
     // many disconnections message. Game will continue with the remaining 3 players." It was 5 reconnects. A time away
     // is a drop the transport saw, or a phone silent for SilentSeconds (ServerWatchSilence) - one count per time away.
-    public const int SeatDisconnectLimit = 2;
+    // The disconnection that puts a seat out (Arjun's "Player side changes" 16 Dec, 10: the panel's per-game, per-country limit
+    // reaches the server as DisconnectLimit; a player is out once the count goes over it). Without a value from the panel,
+    // QA 7 Dec's rule: a 2nd disconnection loses.
+    public static int SeatDisconnectLimit
+    {
+        get
+        {
+            string v = null;
+            try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
+            return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+        }
+    }
     const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
     readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
     readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();
