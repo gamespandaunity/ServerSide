@@ -30,13 +30,40 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     private Coroutine countdownCoroutine;
 
     // 15 minutes for 2 players; a table of 3-4 gets 25 (QA 19 Oct: 15 minutes was too short for 4 players).
-    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? 25 * 60 : AiSeat.MatchSeconds(15 * 60);
+    // Owner 15 Dec 12:29 PM ("ludo four player pe match timer ek ghante ka ... sirf four token ke liye, jo of course gold
+    // wale honge"): a 3-4 seat table played to ALL 4 TOKENS HOME gets an hour.
+    static int MatchSeconds => MatchSeats.Active && MatchSeats.Current.Count > 2 ? (WinTokens == 4 ? 60 * 60 : 25 * 60) : AiSeat.MatchSeconds(15 * 60);
+
+    /// <summary>
+    /// The table's win rule, from the deployment's environment (the backend passes the challenge's win_tokens as
+    /// WinTokens): 4 = ALL 4 TOKENS HOME, the Select Win Rule pick of a 3-4 seat friends table (QuickPlayPanel.WinTokens,
+    /// Gold only); anything else = the first token home wins (QA 7 Dec). Two seats always play to 4 tokens home.
+    /// </summary>
+    static int WinTokens => winTokens ??= EnvInt("WinTokens") == 4 ? 4 : 1;
+    static int? winTokens;
 
     // The API stops a match server 25 minutes after it started (MatchServerApi), result or not. The clock must run out
     // before that, with time left to send the result (MatchServerApi.ResultDelaySeconds) - QA 22 Oct: a 4-player
     // clock of 25 minutes that only started once all seats had joined never reached 0; the server was stopped first,
     // the phones sat on the board and no winner was reported (everyone was charged).
-    const float ServerLifetimeSeconds = 25 * 60, LifetimeMarginSeconds = 120;
+    // A table that needs longer (the hour of ALL 4 TOKENS HOME) is told by the backend how long it keeps this server:
+    // env ServerMinutes. Not set = 25, as before, so the clock never outlives the server.
+    const float LifetimeMarginSeconds = 120;
+    static float ServerLifetimeSeconds
+    {
+        get
+        {
+            serverMinutes ??= EnvInt("ServerMinutes");
+            return (serverMinutes.Value > 0 ? serverMinutes.Value : 25) * 60f;
+        }
+    }
+    static int? serverMinutes;
+
+    static int EnvInt(string name)
+    {
+        try { return int.TryParse(System.Environment.GetEnvironmentVariable(name)?.Trim(), out int v) ? v : 0; }
+        catch (System.Exception) { return 0; }
+    }
 
     /// <summary>Seconds of server life left for the match clock (measured from this server's start).</summary>
     static int LifetimeLeft => Mathf.Max(0, Mathf.FloorToInt(ServerLifetimeSeconds - LifetimeMarginSeconds - Time.realtimeSinceStartup));
@@ -46,6 +73,9 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     {
         remainingTime = Mathf.Min(MatchSeconds, LifetimeLeft);
         Debug.Log("Server Countdown Started." + remainingTime);
+        if (MatchSeats.Active && MatchSeats.Current.Count > 2)
+            MatchFlow.Log("Ludo", $"match clock {remainingTime / 60}:{remainingTime % 60:00}, " +
+                                  $"{(WinTokens == 4 ? "all 4 tokens home" : "first token home")} wins, server life {ServerLifetimeSeconds / 60:0} min");
         while (remainingTime > 0)
         {
             // Pause the 5-min game clock whenever a player has dropped — wait until both
@@ -207,8 +237,8 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // The phone's own turn bar is 10 s (LudoGame.GameManager.playerTime; owner, 4 Dec: turn times halved); the server
     // waits a little longer and then plays the turn itself (ServerAutoPlay). It was 24 against that 10 s bar - the
     // "turn change takes long / looks stuck" of QA 7 Dec (Ludo 4P): 14 s of a full board doing nothing.
-    const float DefaultTurnSeconds = 12f;   // Mohsin, 4 Dec (bar 10 s); the owner confirmed Mohsin's values on 9 Dec
-    const float BarSeconds = 10f;           // the phones' bar: LudoGame.GameManager.playerTime
+    const float DefaultTurnSeconds = 10f;   // bar 8 s (Tabish GP-286, 16 Dec: like Snake & Ladder); was 12 against a 10 s bar
+    const float BarSeconds = 8f;            // the phones' bar: LudoGame.GameManager.playerTime
     // A tournament's own turn length (admin panel, env TurnSeconds) is the phones' bar there (they read it from the
     // tournament's page); the server again waits the same 2 s longer than the bar.
     static float turnSeconds = -1f;
@@ -412,8 +442,8 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
             return;
         }
         // QA 7 Dec (Ludo 4P): "1st bead home will decide the game winner and game will end." 3-4 seats only; the
-        // 2-player game still plays to 4 tokens home.
-        if (board.Seats > 2 && r.ReachedHome)
+        // 2-player game still plays to 4 tokens home, and so does a table that picked ALL 4 TOKENS HOME (r.Won above).
+        if (board.Seats > 2 && r.ReachedHome && WinTokens != 4)
         {
             ServerWin(pl, "first token home");
             return;
@@ -714,7 +744,18 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // QA 7 Dec (Ludo 4P): "Each player is allowed to disconnect only once. 2nd time disconnect = game lost with too
     // many disconnections message. Game will continue with the remaining 3 players." It was 5 reconnects. A time away
     // is a drop the transport saw, or a phone silent for SilentSeconds (ServerWatchSilence) - one count per time away.
-    public const int SeatDisconnectLimit = 2;
+    // The disconnection that puts a seat out (Arjun's "Player side changes" 16 Dec, 10: the panel's per-game, per-country limit
+    // reaches the server as DisconnectLimit; a player is out once the count goes over it). Without a value from the panel,
+    // QA 7 Dec's rule: a 2nd disconnection loses.
+    public static int SeatDisconnectLimit
+    {
+        get
+        {
+            string v = null;
+            try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
+            return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+        }
+    }
     const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
     readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
     readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();
