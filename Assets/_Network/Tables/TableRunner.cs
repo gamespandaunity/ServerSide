@@ -230,7 +230,7 @@ namespace GamesPanda.Tables
         void TickWaiting()
         {
             if (now >= rules.CloseAtUtc) { Close("time"); return; }
-            // Players who were away too long while nobody played.
+            // Players who were away, or short of the boot / big blind, too long while nobody played.
             foreach (var go in Seats.HandFinished(null, now, aHandWasPlayed: false)) StandUp(go.userId, go.stack, go.reason);
 
             int dealer = Seats.NextDealer(Dealer);

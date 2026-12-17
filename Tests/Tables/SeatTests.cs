@@ -68,5 +68,22 @@ static partial class Program
             Eq(0, t.HandFinished(after, T0).Count, "one short hand");
             Eq("B:20:busted", string.Join(",", t.HandFinished(null, T0).Select(g => $"{g.userId}:{g.stack}:{g.reason}")), "busted");
         });
+        Test("seats: short for 60 s while no hand can start is busted; a top-up clears it", () =>
+        {
+            var t = new TableSeats(5, 50);
+            Ok(t.Sit("A", "", 0, 1000, T0)); Ok(t.Sit("B", "", 1, 0, T0));
+            Eq(0, t.HandFinished(null, T0, aHandWasPlayed: false).Count, "short from now");
+            Eq(0, t.HandFinished(null, T0.AddSeconds(59), aHandWasPlayed: false).Count, "59 s: still time");
+            Eq("B:0:busted", string.Join(",", t.HandFinished(null, T0.AddSeconds(60), aHandWasPlayed: false).Select(g => $"{g.userId}:{g.stack}:{g.reason}")), "60 s short");
+
+            var u = new TableSeats(5, 50);
+            Ok(u.Sit("A", "", 0, 1000, T0)); Ok(u.Sit("B", "", 1, 1000, T0));
+            u.HandStarted(new[] { "A", "B" });
+            Eq(0, u.HandFinished(new System.Collections.Generic.Dictionary<string, long> { ["A"] = 1980, ["B"] = 20 }, T0).Count, "short after a hand");
+            Eq(0, u.HandFinished(null, T0.AddSeconds(50), aHandWasPlayed: false).Count, "50 s");
+            Ok(u.Sit("B", "", 1, 520, T0.AddSeconds(55)));   // top-up ticket
+            Eq(0, u.HandFinished(null, T0.AddSeconds(120), aHandWasPlayed: false).Count, "topped up: stays");
+            Check(u.Find("B").ShortSince == null && u.Find("B").ShortHands == 0, "short count cleared");
+        });
     }
 }

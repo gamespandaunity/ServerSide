@@ -1175,9 +1175,33 @@ public class NetworkGameManager : NetworkBehaviour
         if (_serverMatchSettled || _disconnectWinnerDeclared) return;
         if (!MirrorNetwork.hasJoinedGame) return;
         if (!anyScene && !IsTwoPlayerMatchScene(SceneManager.GetActiveScene().name)) return;
+        if (ServerOverDisconnectLimit(droppedPlayerId)) return;
 
         if (_abandonWatchRoutine != null) StopCoroutine(_abandonWatchRoutine);
         _abandonWatchRoutine = StartCoroutine(AbandonWatch());
+    }
+
+    // Arjun's "Player side changes" 16 Dec, 10: the panel's disconnect limit for this game and the creator's country reaches
+    // the server as DisconnectLimit ("0" or none = no limit). A player who drops more often than that loses at once,
+    // without another grace period.
+    private readonly Dictionary<string, int> _dropCounts = new Dictionary<string, int>();
+
+    [Server]
+    private bool ServerOverDisconnectLimit(string droppedPlayerId)
+    {
+        int limit = 0;
+        try { int.TryParse(Environment.GetEnvironmentVariable("DisconnectLimit")?.Trim(), out limit); } catch (Exception) { }
+        if (limit <= 0) return false;
+        string stays = ServerFindLoneRemainingPlayerId();
+        if (string.IsNullOrEmpty(stays) || stays == droppedPlayerId) return false;
+        string key = !string.IsNullOrEmpty(droppedPlayerId) ? droppedPlayerId : "against " + stays;
+        int n = _dropCounts.TryGetValue(key, out int c) ? c + 1 : 1;
+        _dropCounts[key] = n;
+        Debug.Log($"[Abandon][SERVER] Disconnection {n} of {key} (limit {limit}).");
+        if (n <= limit) return false;
+        Debug.Log($"[Abandon][SERVER] Over the disconnect limit: winner={stays}.");
+        SetDisconnectWinner(stays, null, DISCONNECT_WIN_ABANDONED);
+        return true;
     }
 
     [Server]

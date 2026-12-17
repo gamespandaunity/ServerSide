@@ -237,8 +237,8 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // The phone's own turn bar is 10 s (LudoGame.GameManager.playerTime; owner, 4 Dec: turn times halved); the server
     // waits a little longer and then plays the turn itself (ServerAutoPlay). It was 24 against that 10 s bar - the
     // "turn change takes long / looks stuck" of QA 7 Dec (Ludo 4P): 14 s of a full board doing nothing.
-    const float DefaultTurnSeconds = 12f;   // Mohsin, 4 Dec (bar 10 s); the owner confirmed Mohsin's values on 9 Dec
-    const float BarSeconds = 10f;           // the phones' bar: LudoGame.GameManager.playerTime
+    const float DefaultTurnSeconds = 10f;   // bar 8 s (Tabish GP-286, 16 Dec: like Snake & Ladder); was 12 against a 10 s bar
+    const float BarSeconds = 8f;            // the phones' bar: LudoGame.GameManager.playerTime
     // A tournament's own turn length (admin panel, env TurnSeconds) is the phones' bar there (they read it from the
     // tournament's page); the server again waits the same 2 s longer than the bar.
     static float turnSeconds = -1f;
@@ -744,7 +744,18 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // QA 7 Dec (Ludo 4P): "Each player is allowed to disconnect only once. 2nd time disconnect = game lost with too
     // many disconnections message. Game will continue with the remaining 3 players." It was 5 reconnects. A time away
     // is a drop the transport saw, or a phone silent for SilentSeconds (ServerWatchSilence) - one count per time away.
-    public const int SeatDisconnectLimit = 2;
+    // The disconnection that puts a seat out (Arjun's "Player side changes" 16 Dec, 10: the panel's per-game, per-country limit
+    // reaches the server as DisconnectLimit; a player is out once the count goes over it). Without a value from the panel,
+    // QA 7 Dec's rule: a 2nd disconnection loses.
+    public static int SeatDisconnectLimit
+    {
+        get
+        {
+            string v = null;
+            try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
+            return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+        }
+    }
     const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
     readonly Dictionary<int, Coroutine> seatDropTimers = new Dictionary<int, Coroutine>();
     readonly Dictionary<int, int> seatDrops = new Dictionary<int, int>();

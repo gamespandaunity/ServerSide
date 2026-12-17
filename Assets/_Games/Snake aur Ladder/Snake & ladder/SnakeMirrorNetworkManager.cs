@@ -1756,7 +1756,18 @@ namespace Snake_Ladder
         /// <summary>The drop that puts a seat out (QA 7 Dec: "after first disconnection a player can join back within allowed
         /// time. for 2nd time disconnection he is considered lost"; "Still allowing players to disconnect/reconnect more
         /// times"). Was 5 reconnects.</summary>
-        public const int SeatDisconnectLimit = 2;
+        // The disconnection that puts a seat out (Arjun's "Player side changes" 16 Dec, 10: the panel's per-game, per-country limit
+        // reaches the server as DisconnectLimit; a player is out once the count goes over it). Without a value from the panel,
+        // QA 7 Dec's rule: a 2nd disconnection loses.
+        public static int SeatDisconnectLimit
+        {
+            get
+            {
+                string v = null;
+                try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
+                return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+            }
+        }
         readonly HashSet<int> seatFirstSeen = new HashSet<int>();
         SnakeSeatRules seatRules;
         readonly GameObject[] seatTokens = new GameObject[4];
