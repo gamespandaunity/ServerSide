@@ -2279,6 +2279,25 @@ public class CricketNetworkManager : NetworkBehaviour
         if (_gc != null) _gc.LogPeerStallState(stallEpisodeId);
     }
 
+    // ── Spoken commentary (18 Dec 2026) ─────────────────────────────────────────────────────────────
+    // The phone that owns a moment (batting phone for a ball, toss owner for the toss…) sends the EVENT; this
+    // match server picks the VARIANT so both phones say the same line, each in its own language. Same pair as
+    // GamesPandaUnity's CricketNetworkManager (the client plays it in CricketCommentary; nothing to play here).
+    static readonly System.Random _commentaryRng = new System.Random();
+
+    [Command(requiresAuthority = false)]
+    public void CmdCricketCommentary(int seq, int eventA, int eventB)
+    {
+        int variantA = eventA >= 0 ? _commentaryRng.Next(3) : -1;
+        int variantB = eventB >= 0 ? _commentaryRng.Next(3) : -1;
+        RpcCricketCommentary(seq, eventA, variantA, eventB, variantB);
+    }
+
+    [ClientRpc]
+    public void RpcCricketCommentary(int seq, int eventA, int variantA, int eventB, int variantB)
+    {
+    }
+
     // Free-hit verdict relay. Sent by the batting authority alongside CmdBallOutcome; see
     // GroundController.ApplyAuthoritativeFreeHitState for what went wrong without it. A separate pair
     // rather than extra fields on CmdBallOutcome: Mirror dispatches by name hash, so adding a pair is safe
