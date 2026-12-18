@@ -80,13 +80,12 @@ public class HorseMirrorGameManager : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = 600;
+        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
-        MatchFlow.Log("Horse Riding", "match timer started — 10:00, draw if nobody finishes");
+        MatchFlow.Log("Horse Riding", $"match timer started — {remainingTime / 60}:{remainingTime % 60:00}, draw if nobody finishes");
         while (remainingTime > 0)
         {
-            if (!NetworkGameManager.Instance.IsPaused)
-                remainingTime--; // SyncVar updates all clients automatically
+            remainingTime = MatchLifetime.Cap(NetworkGameManager.Instance.IsPaused ? remainingTime : remainingTime - 1); // SyncVar updates all clients automatically
             yield return new WaitForSeconds(1f);
         }
         RpcTimerEnded();
@@ -273,7 +272,7 @@ public class HorseMirrorGameManager : NetworkBehaviour
     [Server]
     private void ServerDeclareDraw()
     {
-        if (serverResultDeclared || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
+        if (serverResultDeclared || NetworkGameManager.ServerMatchDecided || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
             return;
 
         string transactionId = NetworkGameManager.Instance.transactionId;
@@ -285,7 +284,7 @@ public class HorseMirrorGameManager : NetworkBehaviour
 
         serverResultDeclared = true;
         MConstants.isRaceOver = true;
-        MatchFlow.Log("Horse Riding", "match time over (10:00) — nobody crossed the finish line");
+        MatchFlow.Log("Horse Riding", "match time over — nobody crossed the finish line");
         MatchFlow.SendResult("draw", "match time over — nobody finished");
         ApiAndRoomManager._instance.winLoseChallengeId = transactionId;
         ApiAndRoomManager._instance.DrawChallenge(transactionId);

@@ -111,13 +111,11 @@ namespace Snake_Ladder
             }
         }
 
-        // The API stops a match server 25 minutes after it started, result or not. Waiting for the seats and the pauses
+        // The API stops a match server at its max time (MatchLifetime, 25 minutes by default), result or not. Waiting for the seats and the pauses
         // below come on top of the clock, so it could still be running then (as 4-player Ludo's did, QA 22 Oct: board
-        // frozen, no winner reported). The clock ends at least 2 minutes before that, pauses included.
-        const float ServerLifetimeSeconds = 25 * 60, LifetimeMarginSeconds = 120;
-
+        // frozen, no winner reported). The clock ends before that, pauses included.
         /// <summary>Seconds of server life left for the match clock (measured from this server's start).</summary>
-        static int LifetimeLeft => Mathf.Max(0, Mathf.FloorToInt(ServerLifetimeSeconds - LifetimeMarginSeconds - Time.realtimeSinceStartup));
+        static int LifetimeLeft => TournamentSeats.Active ? Mathf.Max(0, Mathf.FloorToInt(25 * 60 - 120 - Time.realtimeSinceStartup)) : MatchLifetime.SecondsLeft;
 
         [Server]
         private IEnumerator ServerCountdown()

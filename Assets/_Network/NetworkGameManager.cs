@@ -1020,6 +1020,10 @@ public class NetworkGameManager : NetworkBehaviour
 
     public bool ServerMatchAlreadySettled => _serverMatchSettled;
 
+    /// <summary>The match has a result, reported or by disconnect: a match clock that runs out now decides nothing.
+    /// Always false in a tournament match, which is left as it was.</summary>
+    public static bool ServerMatchDecided => !TournamentSeats.Active && Instance != null && (Instance._serverMatchSettled || Instance._disconnectWinnerDeclared);
+
     /// <summary>
     /// Server-only latch: this match already has a result on the backend. Not marked [Server]
     /// because presentation code on a player build calls the same ApiAndRoomManager methods;
@@ -1175,12 +1179,14 @@ public class NetworkGameManager : NetworkBehaviour
         if (_serverMatchSettled || _disconnectWinnerDeclared) return;
         if (!MirrorNetwork.hasJoinedGame) return;
         if (!anyScene && !IsTwoPlayerMatchScene(SceneManager.GetActiveScene().name)) return;
-        if (ServerOverDisconnectLimit(droppedPlayerId)) return;
+
+        if (TournamentSeats.Active && ServerOverDisconnectLimit(droppedPlayerId)) return;
 
         if (_abandonWatchRoutine != null) StopCoroutine(_abandonWatchRoutine);
         _abandonWatchRoutine = StartCoroutine(AbandonWatch());
     }
 
+    // Tournament matches only: everywhere else AwayClock counts for the panel's limit.
     // Arjun's "Player side changes" 16 Dec, 10: the panel's disconnect limit for this game and the creator's country reaches
     // the server as DisconnectLimit ("0" or none = no limit). A player who drops more often than that loses at once,
     // without another grace period.
@@ -1236,8 +1242,10 @@ public class NetworkGameManager : NetworkBehaviour
     private IEnumerator AbandonWatch()
     {
         // The away clock started when the player went silent, usually 15 s before the transport dropped them: wait for
-        // the same seconds the waiting phone is counting down, not another 30 from the drop.
-        float until = Time.realtimeSinceStartup + (AwayClock.Running && AwayClock.SecondsLeft > 0f ? AwayClock.SecondsLeft : ABANDON_GRACE_SECONDS);
+        // the same seconds the waiting phone is counting down, not another 30 from the drop. A clock already at 0 (a reconnect
+        // that failed after the deadline restarts this watch) gets no new 30 s either.
+        float until = Time.realtimeSinceStartup + (AwayClock.Running && (AwayClock.SecondsLeft > 0f || !TournamentSeats.Active)
+            ? AwayClock.SecondsLeft : ABANDON_GRACE_SECONDS);   // a tournament match as before
         while (Time.realtimeSinceStartup < until) yield return new WaitForSecondsRealtime(0.25f);
         // A phone that is reconnecting is reloading the game scene before its player is added: give it a little longer.
         float hold = until + AwayClock.ReconnectHoldSeconds;

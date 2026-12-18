@@ -7,6 +7,44 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 /// <summary>
+/// How long the backend keeps this match server (the panel's "Match server max time", per game, country and mode). It
+/// stops the server from outside, result or not, so every match clock has to run out before that: staging, 18 Dec, gave
+/// Snooker and Snake & Ladder 6 minutes while their clocks ran 10, and the match would have ended without a result.
+/// Env ServerMinutes; not set = 25, the backend's own default (doc of 16 Dec, 11). For the games that show a match clock;
+/// a tournament match keeps its own match time (Cap and MayHold leave it alone).
+/// </summary>
+public static class MatchLifetime
+{
+    static int? minutes;
+
+    public static int Minutes
+    {
+        get
+        {
+            if (minutes == null)
+            {
+                int v = 0;
+                try { int.TryParse(Environment.GetEnvironmentVariable("ServerMinutes")?.Trim(), out v); } catch (Exception) { }
+                minutes = v > 0 ? v : 25;
+            }
+            return minutes.Value;
+        }
+    }
+
+    /// <summary>Kept free at the end for the result screens and the report: 2 minutes, or a fifth of a short life.</summary>
+    static float MarginSeconds => TournamentSeats.Active ? 120f : Mathf.Min(120f, Minutes * 60f * 0.2f);
+
+    /// <summary>Seconds a match clock may still run, measured from this server's start.</summary>
+    public static int SecondsLeft => Mathf.Max(0, Mathf.FloorToInt(Minutes * 60f - MarginSeconds - Time.realtimeSinceStartup));
+
+    /// <summary><paramref name="clock"/>, or what the server's life still allows when that is less.</summary>
+    public static int Cap(int clock) => TournamentSeats.Active ? clock : Mathf.Min(clock, SecondsLeft);
+
+    /// <summary>A paused clock may stay held: the server lives longer than the clock still has to run.</summary>
+    public static bool MayHold(int clock) => TournamentSeats.Active || SecondsLeft > clock;
+}
+
+/// <summary>
 /// The Edgegap match server's side of the Player API contract ("Edgegap server - changes needed", 12 Oct 2026):
 ///  - the match values come from the deployment environment (TransactionId, MatchKey, MatchAttempt, ARBITRIUM_REQUEST_ID);
 ///  - every call to the API carries x-match-key (plus x-match-transaction on /match-server/...) and no Authorization;

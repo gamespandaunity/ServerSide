@@ -119,12 +119,12 @@ namespace Twelve
                 // even though the disconnected player still has time to come back.
                 // Tester 26 Nov ("the timer keeps running while a player is disconnected"): also while the match is
                 // paused or the away clock runs (ServerTurnClockHeld) - the head count only falls ~20 s after a drop.
-                while (ServerTurnClockHeld())
+                while (ServerTurnClockHeld() && MatchLifetime.MayHold(remainingTime))
                 {
                     yield return new WaitForSeconds(0.5f);
                 }
 
-                remainingTime--; // SyncVar updates all clients automatically
+                remainingTime = MatchLifetime.Cap(remainingTime - 1); // SyncVar updates all clients automatically
                 if (serverRulesReady) serverRulesState.matchSecondsRemaining = remainingTime;
                 yield return new WaitForSeconds(1f);
             }

@@ -68,6 +68,7 @@ public class SilentConnectionWatch : MonoBehaviour
                      && silent.Remove(conn.connectionId))
             {
                 backSince.Remove(conn.connectionId);
+                AwayClock.Returned(MatchFlow.IdOf(conn));
                 Debug.Log($"[SilentWatch] conn {conn.connectionId} is back - waiting panel off");
                 changed = true;
                 if (silent.Count == 0 && AiSeat.Connections >= 2) AwayClock.Back("network back");
