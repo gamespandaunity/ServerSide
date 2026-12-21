@@ -745,7 +745,12 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         {
             string v = null;
             try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
-            return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+            // Arjun 16 Dec, 10: DisconnectLimit "0" (or empty) = no limit. Only a server the backend gives no
+            // DisconnectLimit at all keeps QA 7 Dec's rule (a 2nd disconnection loses).
+            if (v == null) return 2;
+            v = v.Trim();
+            if (v.Length == 0) return int.MaxValue;
+            return int.TryParse(v, out int limit) ? (limit > 0 ? limit + 1 : int.MaxValue) : 2;
         }
     }
     const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;
