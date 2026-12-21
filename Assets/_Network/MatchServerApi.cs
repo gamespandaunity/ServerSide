@@ -7,6 +7,73 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 /// <summary>
+/// How long the backend keeps this match server (the panel's "Match server max time", per game, country and mode). It
+/// stops the server from outside, result or not, so every match clock has to run out before that: staging, 18 Dec, gave
+/// Snooker and Snake & Ladder 6 minutes while their clocks ran 10, and the match would have ended without a result.
+/// Env MatchMinutes (Arjun's "MatchMinutes in the match server", 21 Dec: 1-180, sent to every challenge and Ludo 4 Players
+/// server; the clock counts from the server request and the API stops the server at MatchMinutes). Before that deploy the
+/// same value came as MaxMinutes, and our own first name for it was ServerMinutes; not set = 25, the backend's default.
+/// For challenges only: a tournament or competition match keeps its own match time exactly as before (Cap, MayHold and
+/// <see cref="ChallengeDeadline"/> leave it alone; owner, 21 Dec 2:24 PM: "tournament aur competition ko bilkul nahi
+/// chhedna ... apna jo hai us cheez ko separate rakhna").
+/// </summary>
+public static class MatchLifetime
+{
+    static int? minutes;
+
+    public static int Minutes
+    {
+        get
+        {
+            if (minutes == null)
+            {
+                int v = 0;
+                foreach (string name in new[] { "MatchMinutes", "MaxMinutes", "ServerMinutes" })
+                {
+                    try { int.TryParse(Environment.GetEnvironmentVariable(name)?.Trim(), out v); } catch (Exception) { v = 0; }
+                    if (v > 0) break;
+                }
+                minutes = v > 0 ? Mathf.Clamp(v, 1, 180) : 25;
+            }
+            return minutes.Value;
+        }
+    }
+
+    /// <summary>Kept free at the end for start-up (the API counts from the request), the result screens and the report:
+    /// 2 minutes, as the doc asks, or a quarter of a short life (at least 30 s) so a 1-4 minute match still gets played.</summary>
+    static float MarginSeconds => TournamentSeats.Active ? 120f : Mathf.Min(120f, Mathf.Max(30f, Minutes * 60f * 0.25f));
+
+    /// <summary>Seconds a match clock may still run, measured from this server's start.</summary>
+    public static int SecondsLeft => Mathf.Max(0, Mathf.FloorToInt(Minutes * 60f - MarginSeconds - Time.realtimeSinceStartup));
+
+    /// <summary><paramref name="clock"/>, or what the server's life still allows when that is less.</summary>
+    public static int Cap(int clock) => TournamentSeats.Active ? clock : Mathf.Min(clock, SecondsLeft);
+
+    /// <summary>A paused clock may stay held: the server lives longer than the clock still has to run.</summary>
+    public static bool MayHold(int clock) => TournamentSeats.Active || SecondsLeft > clock;
+
+    /// <summary>
+    /// For a game with no match clock in a challenge (Cricket, 8 Ball): waits until the server's life runs out (the time
+    /// the match may still be played) and then calls <paramref name="timeUp"/> once, which ends the match with the game's
+    /// own rule and reports it. Does nothing in a tournament or competition match, or off a match server (editor, tables).
+    /// <paramref name="done"/> says the match already has a result, so nothing is called.
+    /// </summary>
+    public static IEnumerator ChallengeDeadline(string game, Func<bool> done, Action timeUp)
+    {
+        if (TournamentSeats.Active || !MatchServerApi.IsMatchServer || TableEnv.IsTable) yield break;
+        Debug.Log($"[MatchLifetime] {game}: challenge ends by match time in {SecondsLeft / 60}:{SecondsLeft % 60:00} (server life {Minutes} min).");
+        while (SecondsLeft > 0)
+        {
+            if (done()) yield break;
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        if (done()) yield break;
+        MatchFlow.Log(game, $"match time over (server life {Minutes} min) - ending the challenge by the game's rule");
+        timeUp();
+    }
+}
+
+/// <summary>
 /// The Edgegap match server's side of the Player API contract ("Edgegap server - changes needed", 12 Oct 2026):
 ///  - the match values come from the deployment environment (TransactionId, MatchKey, MatchAttempt, ARBITRIUM_REQUEST_ID);
 ///  - every call to the API carries x-match-key (plus x-match-transaction on /match-server/...) and no Authorization;

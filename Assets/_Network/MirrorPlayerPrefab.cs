@@ -102,6 +102,7 @@ public class MirrorPlayerPrefab : NetworkBehaviour
         // Always update the connection ref (reconnect restores the live conn)
         if (isCreator) NetworkGameManager.Instance.CreatorRef = sender;
         else           NetworkGameManager.Instance.JoinerRef  = sender;
+        AwayClock.Returned(data.playerId);
 
         // Reconnect: same player already stored — preserve accumulated game state
         NetworkPlayerData existing = isCreator

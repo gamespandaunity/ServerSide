@@ -48,16 +48,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     // the phones sat on the board and no winner was reported (everyone was charged).
     // A table that needs longer (the hour of ALL 4 TOKENS HOME) is told by the backend how long it keeps this server:
     // env ServerMinutes. Not set = 25, as before, so the clock never outlives the server.
-    const float LifetimeMarginSeconds = 120;
-    static float ServerLifetimeSeconds
-    {
-        get
-        {
-            serverMinutes ??= EnvInt("ServerMinutes");
-            return (serverMinutes.Value > 0 ? serverMinutes.Value : 25) * 60f;
-        }
-    }
-    static int? serverMinutes;
+    static float ServerLifetimeSeconds => MatchLifetime.Minutes * 60f;
 
     static int EnvInt(string name)
     {
@@ -66,7 +57,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     }
 
     /// <summary>Seconds of server life left for the match clock (measured from this server's start).</summary>
-    static int LifetimeLeft => Mathf.Max(0, Mathf.FloorToInt(ServerLifetimeSeconds - LifetimeMarginSeconds - Time.realtimeSinceStartup));
+    static int LifetimeLeft => MatchLifetime.SecondsLeft;
 
     [Server]
     private IEnumerator ServerCountdown()
@@ -100,6 +91,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
 
         //    yield return new WaitForSeconds(1f);
         //}
+        if (NetworkGameManager.ServerMatchDecided) yield break;   // already won, or decided by a disconnect
         MatchFlow.Log("Ludo", $"match timer ran out ({MatchSeconds / 60}:00 or the server's lifetime) — winner by tokens home");
         if (serverAuthority && board != null)
         {
@@ -753,7 +745,12 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         {
             string v = null;
             try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
-            return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+            // Arjun 16 Dec, 10: DisconnectLimit "0" (or empty) = no limit. Only a server the backend gives no
+            // DisconnectLimit at all keeps QA 7 Dec's rule (a 2nd disconnection loses).
+            if (v == null) return 2;
+            v = v.Trim();
+            if (v.Length == 0) return int.MaxValue;
+            return int.TryParse(v, out int limit) ? (limit > 0 ? limit + 1 : int.MaxValue) : 2;
         }
     }
     const float SilentSeconds = 5f, BackSteadySeconds = 1.5f;

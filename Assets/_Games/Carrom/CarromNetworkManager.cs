@@ -115,7 +115,7 @@ public class CarromNetworkManager : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = AiSeat.MatchSeconds(600);   // a tournament's own match time (env MatchMinutes), else 10 minutes
+        remainingTime = MatchLifetime.Cap(AiSeat.MatchSeconds(600));   // a tournament's own match time (env MatchMinutes), else 10 minutes
         Debug.Log("Server Countdown Started." + remainingTime);
         while (remainingTime > 0)
         {
@@ -125,6 +125,7 @@ public class CarromNetworkManager : NetworkBehaviour
             NetworkGameManager countdownNgm = NetworkGameManager.Instance;
             if (countdownNgm != null && !countdownNgm.IsPaused && countdownNgm.currentPlayerCount >= 2 && !AwayClock.Running)
                 remainingTime--; // SyncVar updates all clients automatically
+            remainingTime = MatchLifetime.Cap(remainingTime);   // a pause never carries it past the server's own life
             yield return new WaitForSeconds(1f);
         }
         if (gameEnded) yield break;

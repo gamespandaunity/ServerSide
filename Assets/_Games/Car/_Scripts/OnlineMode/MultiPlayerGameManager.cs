@@ -283,7 +283,7 @@ namespace CarRace
     [Server]
     private void ServerDeclareDraw()
     {
-        if (serverResultDeclared || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
+        if (serverResultDeclared || NetworkGameManager.ServerMatchDecided || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
             return;
 
         string transactionId = NetworkGameManager.Instance.transactionId;
@@ -667,13 +667,12 @@ namespace CarRace
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = 600;
+        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
         MatchFlow.Log("Car Race", $"race started — {ServerRequiredLaps} laps, {remainingTime / 60}:{remainingTime % 60:00} match timer running");
         while (remainingTime > 0)
         {
-            if (!NetworkGameManager.Instance.IsPaused)
-                remainingTime--; // SyncVar updates all clients automatically
+            remainingTime = MatchLifetime.Cap(NetworkGameManager.Instance.IsPaused ? remainingTime : remainingTime - 1); // SyncVar updates all clients automatically
             yield return new WaitForSeconds(1f);
         }
         if (!serverResultDeclared) MatchFlow.Log("Car Race", $"match time over — nobody finished {ServerRequiredLaps} laps, draw");

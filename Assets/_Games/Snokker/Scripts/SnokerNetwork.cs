@@ -92,7 +92,7 @@ public class SnokerNetwork : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = AiSeat.MatchSeconds(600);   // a tournament's own match time (env MatchMinutes), else 10 minutes
+        remainingTime = MatchLifetime.Cap(AiSeat.MatchSeconds(600));   // a tournament's own match time (env MatchMinutes), else 10 minutes
         Debug.Log("Server Countdown Started." + remainingTime);
         while (remainingTime > 0)
         {
@@ -100,12 +100,12 @@ public class SnokerNetwork : NetworkBehaviour
             // player is away (AwayClock, from 5 s of silence, which is when the phones show the waiting panel) or the
             // match is paused, not only once the transport has dropped the connection (~20 s), like Carrom's clocks.
             while (NetworkGameManager.Instance != null && (NetworkGameManager.Instance.currentPlayerCount < 2
-                   || NetworkGameManager.Instance.IsPaused || AwayClock.Running))
+                   || NetworkGameManager.Instance.IsPaused || AwayClock.Running) && MatchLifetime.MayHold(remainingTime))
             {
                 yield return new WaitForSeconds(0.5f);
             }
 
-            remainingTime--; 
+            remainingTime = MatchLifetime.Cap(remainingTime - 1);
             yield return new WaitForSeconds(1f);
         }
         //while (remainingTime > 0)
@@ -114,6 +114,7 @@ public class SnokerNetwork : NetworkBehaviour
         //        remainingTime--; // SyncVar updates all clients automatically
         //    yield return new WaitForSeconds(1f);
         //}
+        if (NetworkGameManager.ServerMatchDecided) yield break;   // a disconnect or a finished frame already decided it
         _SnokerGameManager.gameWinner = NetworkGameManager.Instance.joinerData.Scores > NetworkGameManager.Instance.creatorData.Scores ? NetworkGameManager.Instance.joinerData.playerId : NetworkGameManager.Instance.creatorData.playerId;
         SnookerFlow.SendResult(_SnokerGameManager.gameWinner, "match time over");
         NetworkGameManager.Instance.creatorData.Scores = 0;

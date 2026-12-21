@@ -669,7 +669,7 @@ public class MirrorNetwork : NetworkManager
             string awayId = MatchFlow.IdOf(conn);
             if (conn.identity == null) AwayClock.ReconnectFailed();
             else if (!awayId.StartsWith("connection ")) AwayClock.Away(awayId, "connection dropped");
-            else if (!string.IsNullOrEmpty(droppedPlayerId)) AwayClock.Away(droppedPlayerId, "connection dropped");
+            else if (!string.IsNullOrEmpty(droppedPlayerId) && !AwayClock.PlaysOnAnother(droppedPlayerId, conn)) AwayClock.Away(droppedPlayerId, "connection dropped");
         }
         // Teen Patti settles per hand and had no drop handling at all: give the seat a grace period, then it quits.
         if (NetworkServer.active && TeenPattiNNetworkManager.instance != null)

@@ -181,7 +181,7 @@ public class HR_NetworkManager : NetworkBehaviour //Photon Removal : MonoBehavio
     [Server]
     private void ServerDeclareDraw()
     {
-        if (serverResultDeclared || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
+        if (serverResultDeclared || NetworkGameManager.ServerMatchDecided || ApiAndRoomManager._instance == null || NetworkGameManager.Instance == null)
             return;
 
         string transactionId = NetworkGameManager.Instance.transactionId;
@@ -434,7 +434,7 @@ public class HR_NetworkManager : NetworkBehaviour //Photon Removal : MonoBehavio
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = 600;
+        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
         MatchFlow.Log("Highway Racer", $"match timer started ({remainingTime / 60:00}:{remainingTime % 60:00})");
         bool flowWasPaused = false; // logging only: report pause / resume once
@@ -448,8 +448,7 @@ public class HR_NetworkManager : NetworkBehaviour //Photon Removal : MonoBehavio
                     : $"match resumed at {remainingTime / 60:00}:{remainingTime % 60:00} left");
                 flowWasPaused = flowPaused;
             }
-            if (!NetworkGameManager.Instance.IsPaused)
-                remainingTime--; // SyncVar updates all clients automatically
+            remainingTime = MatchLifetime.Cap(NetworkGameManager.Instance.IsPaused ? remainingTime : remainingTime - 1); // SyncVar updates all clients automatically
             yield return new WaitForSeconds(1f);
         }
         MatchFlow.Log("Highway Racer", "match timer ran out — nobody finished, draw");

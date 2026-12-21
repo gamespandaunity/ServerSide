@@ -31,6 +31,7 @@ public static class AwayClock
     static float deadline;
     static bool reconnecting;
     static readonly Dictionary<string, int> timesAway = new Dictionary<string, int>();
+    static readonly HashSet<string> absent = new HashSet<string>();   // away right now, this time already counted
 
     public static bool Running => awayId != null;
     public static string AwayPlayerId => awayId;
@@ -42,7 +43,19 @@ public static class AwayClock
     /// <summary>The time away that loses the match: the 5th, Snooker included (QA 5 Nov: "Disconnection limit must be
     /// 5 time not 7"; Snooker used to allow 7). Snake &amp; Ladder: the 2nd (QA 7 Dec: "after first disconnection a player
     /// can join back within allowed time. for 2nd time disconnection he is considered lost").</summary>
-    public static int Limit => SceneManager.GetActiveScene().name == "SnakeMultiplayer" ? 2 : 5;
+    /// <remarks>The panel's disconnect limit for the game and the creator's country (env DisconnectLimit, Arjun 16 Dec) comes first:
+    /// N times away are allowed and the next one loses. The numbers above are for a game without a value ("0" or none).</remarks>
+    public static int Limit => PanelLimit > 0 && !TournamentSeats.Active ? PanelLimit + 1 : SceneManager.GetActiveScene().name == "SnakeMultiplayer" ? 2 : 5;
+
+    /// <summary>The panel's disconnect limit (env DisconnectLimit), 0 without one.</summary>
+    static int PanelLimit
+    {
+        get
+        {
+            try { return int.TryParse(System.Environment.GetEnvironmentVariable("DisconnectLimit")?.Trim(), out int n) ? n : 0; }
+            catch (System.Exception) { return 0; }
+        }
+    }
 
     static bool Applies()
     {
@@ -62,14 +75,14 @@ public static class AwayClock
         if (Running && SecondsLeft <= 0f)
         {
             MatchFlow.Log($"{MatchFlow.Who(awayId)}'s away clock was left running after it ran out - starting a fresh one");
+            absent.Remove(awayId);
             awayId = null;
             reconnecting = false;
         }
-        if (Running)
-        {
-            if (awayId != playerId) MatchFlow.Log($"{MatchFlow.Who(playerId)} is away too ({why}) while {MatchFlow.Who(awayId)}'s clock runs");
-            return;
-        }
+        // A tournament match counts as it always did (owner, 18 Dec: no change for tournaments).
+        if (TournamentSeats.Active) { if (Running) { LogAwayToo(playerId, why); return; } }
+        else if (!absent.Add(playerId)) return;   // silent first, then dropped: one time away
+        // Counted before looking at the running clock: it may be the other player's (both away at once).
         int n = timesAway.TryGetValue(playerId, out int before) ? before + 1 : 1;
         timesAway[playerId] = n;
         var ngm = NetworkGameManager.Instance;
@@ -81,11 +94,38 @@ public static class AwayClock
                 ngm.SetDisconnectWinner(winner, null, NetworkGameManager.DISCONNECT_WIN_RECONNECT_LIMIT);
             return;
         }
+        if (Running)
+        {
+            LogAwayToo(playerId, why);
+            return;
+        }
         awayId = playerId;
         reconnecting = false;
         deadline = Time.realtimeSinceStartup + GraceSeconds;
         MatchFlow.Log($"{MatchFlow.Who(playerId)} away ({why}) - time away {n} of {Limit - 1} allowed, {GraceSeconds:0} s to come back");
         Broadcast();
+    }
+
+    static void LogAwayToo(string playerId, string why)
+    {
+        if (awayId != playerId) MatchFlow.Log($"{MatchFlow.Who(playerId)} is away too ({why}) while {MatchFlow.Who(awayId)}'s clock runs");
+    }
+
+    /// <summary>One player is here again, whoever else is still away: the next time they go counts as a new one.</summary>
+    public static void Returned(string playerId)
+    {
+        if (!string.IsNullOrEmpty(playerId)) absent.Remove(playerId);
+    }
+
+    /// <summary><paramref name="playerId"/> already plays on another open connection than <paramref name="dropped"/>: the
+    /// old connection of a phone that came back on a new one is closing, which is not another time away.</summary>
+    public static bool PlaysOnAnother(string playerId, NetworkConnectionToClient dropped)
+    {
+        var ngm = NetworkGameManager.Instance;
+        if (TournamentSeats.Active || ngm == null || string.IsNullOrEmpty(playerId)) return false;
+        var live = PlayerId.Same(playerId, ngm.creatorData?.playerId) ? ngm.CreatorRef
+                 : PlayerId.Same(playerId, ngm.joinerData?.playerId) ? ngm.JoinerRef : null;
+        return live != null && live != dropped && NetworkServer.connections.TryGetValue(live.connectionId, out var open) && open == live;
     }
 
     /// <summary>A new connection arrived while a player is away: most likely them, loading the game scene again.</summary>
@@ -109,6 +149,7 @@ public static class AwayClock
     /// <summary>Both players are here again (network back, or the player added again after a reconnect).</summary>
     public static void Back(string why)
     {
+        absent.Clear();
         if (!Running) return;
         MatchFlow.Log($"{MatchFlow.Who(awayId)} is back ({why}) after {GraceSeconds - SecondsLeft:0} s");
         awayId = null;
@@ -121,6 +162,7 @@ public static class AwayClock
     {
         awayId = null;
         reconnecting = false;
+        absent.Clear();
         if (newMatch) timesAway.Clear();
     }
 

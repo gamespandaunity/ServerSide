@@ -262,6 +262,9 @@ public class CricketNetworkManager : NetworkBehaviour
                 ConstantsData_M.MpLog("[CricketNetworkManager][Start] NetworkServer is active. Setting gameStarted = true.");
                 MatchFlow.Log("Cricket", $"ground loaded — match on ({FlowPlayers()})");
                 gameStarted = true;
+                // A challenge has no match clock, but the API stops this server at the panel's time for its overs (env
+                // MatchMinutes, 21 Dec) - result or not. Before that, end the match on the score (ServerChallengeTimeUp).
+                StartCoroutine(MatchLifetime.ChallengeDeadline("Cricket", () => _resultReported, ServerChallengeTimeUp));
                 this.Delay(3, () =>
                 {
                     ConstantsData_M.MpLog("[CricketNetworkManager][Start] Delay 3s done. Setting Reconnecting = true.");
@@ -1926,6 +1929,39 @@ public class CricketNetworkManager : NetworkBehaviour
     private bool _resultReported;
     private int _firstInningsBalls = -1;   // a tournament's first innings length (balls), when it was not all out
     private string _chaserId;              // the player batting in innings 2 (the last CmdCorrectBallState sender then)
+    private string _batterId;              // the player batting now (the last CmdCorrectBallState sender)
+
+    /// <summary>
+    /// A challenge ran out of server life (MatchLifetime.ChallengeDeadline) before the overs were played: the higher
+    /// score wins, equal is a draw (Arjun's MatchMinutes doc, 21 Dec). In the chase: the chaser's runs against the first
+    /// innings. Still in the first innings: the batting side's runs against the 0 of the side that has not batted; no runs
+    /// at all = a draw. Tournaments never come here (they keep their overs and tie rule).
+    /// </summary>
+    [Server]
+    void ServerChallengeTimeUp()
+    {
+        if (_resultReported) return;
+        string winner, score;
+        if (syncedCurrentInnings == 1 && !string.IsNullOrEmpty(_chaserId))
+        {
+            int chase = syncedMatchScores, target = syncedTeam1Scores;
+            winner = chase > target ? _chaserId : chase == target ? "draw" : FlowOpponentId(_chaserId);
+            score = $"{target}/{syncedTeam1Wickets} vs {chase}/{syncedMatchWickets} ({FlowOvers(syncedMatchBalls)} ov)";
+        }
+        else if (syncedCurrentInnings == 0 && !string.IsNullOrEmpty(_batterId) && syncedTeam0Scores > 0)
+        {
+            winner = _batterId;
+            score = $"{syncedTeam0Scores}/{syncedTeam0Wickets} ({FlowOvers(syncedTeam0Balls)} ov) in innings 1, the other side had not batted";
+        }
+        else
+        {
+            winner = "draw";
+            score = "no runs yet";
+        }
+        if (string.IsNullOrEmpty(winner)) winner = "draw";
+        MatchFlow.SendResult(winner, "match time over", score);
+        ServerReportCricketResult(winner, "match time over: " + score);
+    }
 
     /// <summary>
     /// The balls per innings the server ends the chase at. Staging 13 Dec (QA Cricket 4P, 1 over): both semis were
@@ -3489,6 +3525,7 @@ public class CricketNetworkManager : NetworkBehaviour
     {
         ConstantsData_M.MpLog($"[CricketNetworkManager][CmdCorrectBallState] senderId={senderId} " +
                   $"scores={scores} wickets={wickets} ballCount={ballCount} ballNum={ballNumber}");
+        if (!string.IsNullOrEmpty(senderId)) _batterId = senderId;
         if (MatchFlow.Enabled)
         {
             MatchFlow.Log("Cricket", $"score {scores}/{wickets} after {FlowOvers(matchBalls)} ov");

@@ -140,11 +140,14 @@ public static class AiSeat
     /// <summary>Open connections, the AI counted as one.</summary>
     public static int Connections => Players(NetworkServer.connections.Count);
 
-    /// <summary>The match clock: the tournament's time limit when the deployment has one, else the game's own.</summary>
+    /// <summary>The match clock: the tournament's time limit when the deployment has one, else the game's own. From 21 Dec
+    /// the backend sends MatchMinutes to every challenge too, as the server's life (MatchLifetime), not as a match clock:
+    /// only a tournament match (Mode TOURNAMENT / RoundName) takes it here, so tournaments keep exactly the clock they had
+    /// and a challenge keeps its game's own, capped by MatchLifetime (owner, 21 Dec 2:24 PM).</summary>
     public static int MatchSeconds(int gameSeconds)
     {
         Read();
-        return matchMinutes > 0 ? matchMinutes * 60 : gameSeconds;
+        return matchMinutes > 0 && TournamentSeats.Active ? matchMinutes * 60 : gameSeconds;
     }
 
     /// <summary>Why a phone may not play as <paramref name="playerId"/> in this match, or null. The AI's id is public in

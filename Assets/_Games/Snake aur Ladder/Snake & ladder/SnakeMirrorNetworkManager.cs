@@ -111,13 +111,11 @@ namespace Snake_Ladder
             }
         }
 
-        // The API stops a match server 25 minutes after it started, result or not. Waiting for the seats and the pauses
+        // The API stops a match server at its max time (MatchLifetime, 25 minutes by default), result or not. Waiting for the seats and the pauses
         // below come on top of the clock, so it could still be running then (as 4-player Ludo's did, QA 22 Oct: board
-        // frozen, no winner reported). The clock ends at least 2 minutes before that, pauses included.
-        const float ServerLifetimeSeconds = 25 * 60, LifetimeMarginSeconds = 120;
-
+        // frozen, no winner reported). The clock ends before that, pauses included.
         /// <summary>Seconds of server life left for the match clock (measured from this server's start).</summary>
-        static int LifetimeLeft => Mathf.Max(0, Mathf.FloorToInt(ServerLifetimeSeconds - LifetimeMarginSeconds - Time.realtimeSinceStartup));
+        static int LifetimeLeft => TournamentSeats.Active ? Mathf.Max(0, Mathf.FloorToInt(25 * 60 - 120 - Time.realtimeSinceStartup)) : MatchLifetime.SecondsLeft;
 
         [Server]
         private IEnumerator ServerCountdown()
@@ -1765,7 +1763,12 @@ namespace Snake_Ladder
             {
                 string v = null;
                 try { v = System.Environment.GetEnvironmentVariable("DisconnectLimit"); } catch (System.Exception) { }
-                return int.TryParse(v?.Trim(), out int limit) && limit > 0 ? limit + 1 : 2;
+                // Arjun 16 Dec, 10: DisconnectLimit "0" (or empty) = no limit. Only a server the backend gives no
+                // DisconnectLimit at all keeps QA 7 Dec's rule (a 2nd disconnection loses).
+                if (v == null) return 2;
+                v = v.Trim();
+                if (v.Length == 0) return int.MaxValue;
+                return int.TryParse(v, out int limit) ? (limit > 0 ? limit + 1 : int.MaxValue) : 2;
             }
         }
         readonly HashSet<int> seatFirstSeen = new HashSet<int>();

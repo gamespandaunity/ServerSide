@@ -4330,10 +4330,51 @@ public class MyEightBallNetwork : NetworkBehaviour
     [Server]
     private void ServerStartMatchClock()
     {
+        if (_matchClockStarted) return;
         int seconds = AiSeat.MatchSeconds(0);
-        if (seconds <= 0 || _matchClockStarted) return;
+        if (seconds <= 0)
+        {
+            // A challenge: no match clock, but the API stops this server at the panel's "Match server max time" (env
+            // MatchMinutes, 21 Dec) - result or not. Before that, end the frame by the balls potted and report it.
+            _matchClockStarted = true;
+            StartCoroutine(MatchLifetime.ChallengeDeadline("8 Ball", () => isGameOver, () => StartCoroutine(ServerChallengeTimeUp())));
+            return;
+        }
         _matchClockStarted = true;
         StartCoroutine(ServerMatchClock(seconds));
+    }
+
+    /// <summary>
+    /// A challenge ran out of server life (MatchLifetime.ChallengeDeadline): the shot on the table finishes (at most
+    /// 15 s), then the player with more balls of their own group potted wins. Equal counts, or groups not assigned yet,
+    /// are a draw and the stakes go back (Arjun's MatchMinutes doc, 21 Dec: "equal = draw"). Tournaments keep their own
+    /// clock and tie rule (ServerMatchClock).
+    /// </summary>
+    [Server]
+    private System.Collections.IEnumerator ServerChallengeTimeUp()
+    {
+        float waited = 0f;
+        while (!isGameOver && waited < 15f && (shotPhase == (int)EightBallShotPhase.Simulating || shotPhase == (int)EightBallShotPhase.Resolving))
+        {
+            yield return new WaitForSecondsRealtime(0.25f);
+            waited += 0.25f;
+        }
+        if (isGameOver) yield break;
+        string winner = ServerTimeUpWinner(out string why);
+        bool draw = why.Contains("creator wins the draw");
+        if (!draw)
+        {
+            _flowWinReason = "match time over (" + why + ")";
+            MatchFlow.Log("8 Ball", $"match time over — {FlowWho(winner)} wins ({why})");
+            ServerDeclareGameWin(winner);
+            yield break;
+        }
+        if (NetworkGameManager.Instance != null && !string.IsNullOrEmpty(NetworkGameManager.Instance.ServerDisconnectWinnerId)) yield break;
+        isGameOver = true;
+        string tx = NetworkGameManager.Instance != null ? NetworkGameManager.Instance.transactionId : ApiAndRoomManager._instance.winLoseChallengeId;
+        MatchFlow.Log("8 Ball", $"match time over — draw ({why.Replace(": creator wins the draw", "")}), stakes returned");
+        MatchFlow.SendResult("draw", "match time over");
+        ApiAndRoomManager._instance.DrawChallenge(tx);
     }
 
     [Server]
