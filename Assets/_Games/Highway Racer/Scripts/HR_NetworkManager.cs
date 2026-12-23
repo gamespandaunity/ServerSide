@@ -434,7 +434,7 @@ public class HR_NetworkManager : NetworkBehaviour //Photon Removal : MonoBehavio
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
+        remainingTime = MatchLifetime.Clock(600);   // the panel's minutes, else 10 minutes; never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
         MatchFlow.Log("Highway Racer", $"match timer started ({remainingTime / 60:00}:{remainingTime % 60:00})");
         bool flowWasPaused = false; // logging only: report pause / resume once

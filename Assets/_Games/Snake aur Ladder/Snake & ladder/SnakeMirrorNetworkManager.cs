@@ -120,7 +120,8 @@ namespace Snake_Ladder
         [Server]
         private IEnumerator ServerCountdown()
         {
-            remainingTime = Mathf.Min(MatchSeconds, LifetimeLeft);
+            // A challenge: the panel's minutes for this game (MatchLifetime.Clock), whatever MatchSeconds says.
+            remainingTime = TournamentSeats.Active || TestMatchSeconds > 0 ? Mathf.Min(MatchSeconds, LifetimeLeft) : MatchLifetime.Clock(MatchSeconds);
             Debug.Log("Server Countdown Started." + remainingTime);
 
             //while (remainingTime > 0)

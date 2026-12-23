@@ -20,6 +20,7 @@ using UnityEngine.Networking;
 public static class MatchLifetime
 {
     static int? minutes;
+    static bool fromPanel;
 
     public static int Minutes
     {
@@ -33,18 +34,54 @@ public static class MatchLifetime
                     try { int.TryParse(Environment.GetEnvironmentVariable(name)?.Trim(), out v); } catch (Exception) { v = 0; }
                     if (v > 0) break;
                 }
+                fromPanel = v > 0;
                 minutes = v > 0 ? Mathf.Clamp(v, 1, 180) : 25;
             }
             return minutes.Value;
         }
     }
 
+    static int? life;
+
+    /// <summary>
+    /// Minutes after the server request at which the API stops this server. Today that is MatchMinutes itself, so a clock
+    /// can only show what start-up and <see cref="MarginSeconds"/> leave of it (15 in the panel starts at about 12:50).
+    /// When the API keeps the server longer than the match, it says so in env ServerMinutes (e.g. MatchMinutes 15,
+    /// ServerMinutes 20), and the clock starts at the panel's full 15:00.
+    /// </summary>
+    static int Life
+    {
+        get
+        {
+            if (life == null)
+            {
+                int v = 0;
+                try { int.TryParse(Environment.GetEnvironmentVariable("ServerMinutes")?.Trim(), out v); } catch (Exception) { v = 0; }
+                life = Mathf.Max(Minutes, Mathf.Clamp(v, 0, 240));
+            }
+            return life.Value;
+        }
+    }
+
+    /// <summary>
+    /// The match clock a challenge starts with: the panel's minutes for its game, not the game's own fixed 5, 10 or 15
+    /// (owner, 23 Dec 2026: "match ki watch backend k hisaab se set ho har game mein"). <paramref name="own"/>, the
+    /// game's own time, is used only when the backend sends no minutes, and in a tournament or competition match, which
+    /// keeps its clock exactly as it was.
+    /// </summary>
+    public static int Clock(int own)
+    {
+        if (TournamentSeats.Active) return own;
+        int panel = Minutes * 60;   // reads the environment, so fromPanel is known
+        return Mathf.Min(fromPanel ? panel : own, SecondsLeft);
+    }
+
     /// <summary>Kept free at the end for start-up (the API counts from the request), the result screens and the report:
     /// 2 minutes, as the doc asks, or a quarter of a short life (at least 30 s) so a 1-4 minute match still gets played.</summary>
-    static float MarginSeconds => TournamentSeats.Active ? 120f : Mathf.Min(120f, Mathf.Max(30f, Minutes * 60f * 0.25f));
+    static float MarginSeconds => TournamentSeats.Active ? 120f : Mathf.Min(120f, Mathf.Max(30f, Life * 60f * 0.25f));
 
     /// <summary>Seconds a match clock may still run, measured from this server's start.</summary>
-    public static int SecondsLeft => Mathf.Max(0, Mathf.FloorToInt(Minutes * 60f - MarginSeconds - Time.realtimeSinceStartup));
+    public static int SecondsLeft => Mathf.Max(0, Mathf.FloorToInt(Life * 60f - MarginSeconds - Time.realtimeSinceStartup));
 
     /// <summary><paramref name="clock"/>, or what the server's life still allows when that is less.</summary>
     public static int Cap(int clock) => TournamentSeats.Active ? clock : Mathf.Min(clock, SecondsLeft);
@@ -53,22 +90,24 @@ public static class MatchLifetime
     public static bool MayHold(int clock) => TournamentSeats.Active || SecondsLeft > clock;
 
     /// <summary>
-    /// For a game with no match clock in a challenge (Cricket, 8 Ball): waits until the server's life runs out (the time
-    /// the match may still be played) and then calls <paramref name="timeUp"/> once, which ends the match with the game's
+    /// For a game with no match clock in a challenge (Cricket, 8 Ball): waits until the panel's minutes are over (or what
+    /// the server's life leaves of them, see <see cref="Clock"/>) and then calls <paramref name="timeUp"/> once, which ends the match with the game's
     /// own rule and reports it. Does nothing in a tournament or competition match, or off a match server (editor, tables).
     /// <paramref name="done"/> says the match already has a result, so nothing is called.
     /// </summary>
     public static IEnumerator ChallengeDeadline(string game, Func<bool> done, Action timeUp)
     {
         if (TournamentSeats.Active || !MatchServerApi.IsMatchServer || TableEnv.IsTable) yield break;
-        Debug.Log($"[MatchLifetime] {game}: challenge ends by match time in {SecondsLeft / 60}:{SecondsLeft % 60:00} (server life {Minutes} min).");
-        while (SecondsLeft > 0)
+        int clock = Clock(int.MaxValue);
+        float end = Time.realtimeSinceStartup + clock;
+        Debug.Log($"[MatchLifetime] {game}: challenge ends by match time in {clock / 60}:{clock % 60:00} (panel {Minutes} min, server life {Life} min).");
+        while (Time.realtimeSinceStartup < end)
         {
             if (done()) yield break;
             yield return new WaitForSecondsRealtime(1f);
         }
         if (done()) yield break;
-        MatchFlow.Log(game, $"match time over (server life {Minutes} min) - ending the challenge by the game's rule");
+        MatchFlow.Log(game, $"match time over (panel {Minutes} min, server life {Life} min) - ending the challenge by the game's rule");
         timeUp();
     }
 }

@@ -92,7 +92,7 @@ public class SnokerNetwork : NetworkBehaviour
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = MatchLifetime.Cap(AiSeat.MatchSeconds(600));   // a tournament's own match time (env MatchMinutes), else 10 minutes
+        remainingTime = MatchLifetime.Clock(AiSeat.MatchSeconds(600));   // the panel's minutes; a tournament keeps its own match time, else 10 minutes
         Debug.Log("Server Countdown Started." + remainingTime);
         while (remainingTime > 0)
         {

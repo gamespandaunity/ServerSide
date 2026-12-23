@@ -73,14 +73,16 @@ public class HorseMirrorGameManager : NetworkBehaviour
     /// <summary>Elapsed match clock as m:ss for MatchFlow lines (logging only).</summary>
     private string FlowClock()
     {
-        int elapsed = Mathf.Max(0, 600 - remainingTime);
+        int elapsed = Mathf.Max(0, matchClock - remainingTime);
         return $"{elapsed / 60}:{elapsed % 60:00}";
     }
+
+    private int matchClock = 600;   // server only: what the match clock started with (logs)
 
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
+        remainingTime = matchClock = MatchLifetime.Clock(600);   // the panel's minutes, else 10 minutes; never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
         MatchFlow.Log("Horse Riding", $"match timer started — {remainingTime / 60}:{remainingTime % 60:00}, draw if nobody finishes");
         while (remainingTime > 0)

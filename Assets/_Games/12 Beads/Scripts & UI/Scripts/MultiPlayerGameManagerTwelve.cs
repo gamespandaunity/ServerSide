@@ -483,6 +483,8 @@ namespace Twelve
         public void StartGameTimer()
         {
             Debug.Log("[SERVER] Starting countdown timer...");
+            if (countdownCoroutine == null)   // the first start only: the panel's minutes for this game (MatchLifetime.Clock), else its own 5:00
+                remainingTime = MatchLifetime.Clock(remainingTime);
             MatchFlow.Log("12 Beads", $"match clock started ({remainingTime / 60}:{remainingTime % 60:00})");
             if (countdownCoroutine != null)
                 StopCoroutine(countdownCoroutine);

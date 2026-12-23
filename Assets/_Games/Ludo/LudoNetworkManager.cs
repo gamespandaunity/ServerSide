@@ -62,7 +62,9 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = Mathf.Min(MatchSeconds, LifetimeLeft);
+        // A challenge: the panel's minutes for this game (MatchLifetime.Clock), whatever MatchSeconds says.
+        remainingTime = TournamentSeats.Active ? Mathf.Min(MatchSeconds, LifetimeLeft) : MatchLifetime.Clock(MatchSeconds);
+        int clock = remainingTime;
         Debug.Log("Server Countdown Started." + remainingTime);
         if (MatchSeats.Active && MatchSeats.Current.Count > 2)
             MatchFlow.Log("Ludo", $"match clock {remainingTime / 60}:{remainingTime % 60:00}, " +
@@ -92,7 +94,7 @@ public class LudoNetworkManager : NetworkBehaviour, IMultiSeatTable
         //    yield return new WaitForSeconds(1f);
         //}
         if (NetworkGameManager.ServerMatchDecided) yield break;   // already won, or decided by a disconnect
-        MatchFlow.Log("Ludo", $"match timer ran out ({MatchSeconds / 60}:00 or the server's lifetime) — winner by tokens home");
+        MatchFlow.Log("Ludo", $"match timer ran out ({clock / 60}:{clock % 60:00}) — winner by tokens home");
         if (serverAuthority && board != null)
         {
             ServerTimeOver();

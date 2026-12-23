@@ -615,7 +615,7 @@ namespace CarRace
     // MatchFlow helpers (logging only)
     private string FlowClock()
     {
-        int elapsed = Mathf.Max(0, 600 - remainingTime);
+        int elapsed = Mathf.Max(0, matchClock - remainingTime);
         return $"{elapsed / 60}:{elapsed % 60:00}";
     }
 
@@ -664,10 +664,12 @@ namespace CarRace
         });
     }
 
+    private int matchClock = 600;   // server only: what the match clock started with (logs)
+
     [Server]
     private IEnumerator ServerCountdown()
     {
-        remainingTime = MatchLifetime.Cap(600);   // never past the server's own life
+        remainingTime = matchClock = MatchLifetime.Clock(600);   // the panel's minutes, else 10 minutes; never past the server's own life
         Debug.Log("Server Countdown Started." + remainingTime);
         MatchFlow.Log("Car Race", $"race started — {ServerRequiredLaps} laps, {remainingTime / 60}:{remainingTime % 60:00} match timer running");
         while (remainingTime > 0)
