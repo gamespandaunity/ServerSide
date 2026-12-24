@@ -436,10 +436,11 @@ public class NetworkGameManager : NetworkBehaviour
 
     /// <summary>Server: show a returning player the result the API already holds, without reporting anything.</summary>
     [Server]
-    public void ServerShowRecordedResult(NetworkConnectionToClient conn, string winnerId)
+    public void ServerShowRecordedResult(NetworkConnectionToClient conn, string winnerId, int cause = DISCONNECT_WIN_GENERIC)
     {
         if (conn == null || string.IsNullOrEmpty(winnerId)) return;
-        ServerSendDisconnectWinCause(conn);
+        if (cause != DISCONNECT_WIN_GENERIC) TargetSetDisconnectWinCause(conn, cause);
+        else ServerSendDisconnectWinCause(conn);
         TargetDeclareDisconnectWinner(conn, winnerId);
     }
 
