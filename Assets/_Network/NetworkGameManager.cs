@@ -176,6 +176,7 @@ public class NetworkGameManager : NetworkBehaviour
         if (scene == "HorseRacingMultiPlayer") return !ResultManager.isGameFinished;
         if (CarromNetworkManager.instance && !ResultManager.isGameFinished) return true;
         if (scene == "Ground") return !ResultManager.isGameFinished;
+        if (IsNewGameScene(scene)) return !ResultManager.isGameFinished;
 
         return false;
     }
@@ -579,8 +580,13 @@ public class NetworkGameManager : NetworkBehaviour
             || scene == "Ground"              // Cricket match
             || scene == "Map2"                // Car race
             || scene == "HorseRacingMultiPlayer"
-            || scene == "HighwayNight";
+            || scene == "HighwayNight"
+            || IsNewGameScene(scene);
     }
+
+    /// <summary>Dots and Boxes, Panda Soccer, Bubble Shooter Battle 3D, Bomb Battle 3D (ids 67-70, MiniGameNet).</summary>
+    public static bool IsNewGameScene(string scene) =>
+        scene == "DotsBoxes" || scene == "PandaSoccer" || scene == "BubbleBattle" || scene == "BombBattle";
 
     /// <summary>Casino tables settle per hand, not per match: no match-level result from the shared code.</summary>
     public static bool IsCasinoScene(string scene) => scene == "GameplayTeenPatti" || scene == "PokerGameplay";
