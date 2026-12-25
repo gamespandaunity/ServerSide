@@ -103,8 +103,6 @@ namespace POKER
         // The amounts are the server's own per-hand bet totals (PlayerInfo.syncedPokerHandBet, added up
         // in ServerAccumulatePokerBet from every blind, call, raise and all-in it relayed), not numbers
         // a phone reported.
-        string settledRoundId;
-        string settlingRoundId;
         Coroutine settleFallbackRoutine;   // kept for the old fallback timer, nothing starts it now
 
         // No longer sent by the player build (kept so the Cmd table stays identical on both sides).
@@ -121,14 +119,16 @@ namespace POKER
         [Server]
         public void ServerWatchRoundSettle(string roundId, string winnerId, string firstAmount, string secondAmount)
         {
-            if (string.IsNullOrEmpty(roundId) || string.IsNullOrEmpty(winnerId))
+            CasinoRounds.Round round = CasinoRounds.Current;
+            if (round == null || !round.Usable || string.IsNullOrEmpty(winnerId))
             {
                 Debug.LogError($"[RoundEnd] NOT settled - round '{roundId}', winner '{winnerId}' (no round id means /casinos/create-new-round never answered).");
+                if (MatchFlow.Enabled) MatchFlow.Log("Poker", "hand NOT settled - no casino round, or no winner");
                 return;
             }
-            if (roundId == settledRoundId || roundId == settlingRoundId)
+            if (round.Settling || round.Settled)
             {
-                Debug.Log($"[RoundEnd] round {roundId} is already settled / being settled - second result ignored.");
+                Debug.Log($"[RoundEnd] round {round.Id} is already settled / being settled - second result ignored.");
                 return;
             }
 
@@ -137,31 +137,13 @@ namespace POKER
 
             System.Collections.Generic.Dictionary<string, string> data = new System.Collections.Generic.Dictionary<string, string>
             {
-                { "round_id", roundId },
                 { "winner_id", winnerId },
                 { "winner_amount", (first + second).ToString() },
                 { "first_player_amount", first.ToString() },
                 { "second_player_amount", second.ToString() },
             };
 
-            settlingRoundId = roundId;
-            Debug.Log($"[RoundEnd] SERVER settles round {roundId}: winner {winnerId}, first {first}, second {second}, pot {first + second}");
-            if (MatchFlow.Enabled)
-                MatchFlow.Log("Poker", $"round {roundId} settled by the server - winner {winnerId}, pot {first + second} ({first} + {second})");
-
-            StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data,
-                success =>
-                {
-                    settledRoundId = roundId;
-                    if (settlingRoundId == roundId) settlingRoundId = null;
-                    Debug.Log($"[RoundEnd] round {roundId} settled OK: {success}");
-                },
-                failure =>
-                {
-                    // Let a later result of the same hand (or a retry) try again rather than lose the payout.
-                    if (settlingRoundId == roundId) settlingRoundId = null;
-                    Debug.LogError($"[RoundEnd] SETTLE FAILED for round {roundId} (winner={winnerId}, first={first}, second={second}): {failure} - this hand was NOT credited on the backend.");
-                }));
+            CasinoRounds.Settle("Poker", round, data);
         }
 
         // Unused since the server settles by itself (kept so the Rpc table stays identical on both sides).

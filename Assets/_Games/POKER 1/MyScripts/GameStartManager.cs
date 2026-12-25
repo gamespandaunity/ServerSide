@@ -466,7 +466,18 @@ namespace POKER
             ////Constants_M.Log("Round id is about to create");
 
             // A tournament match plays for match chips: no casino round (TournamentChips).
-            if (MatchHandler.isOffline() || (NetworkServer.active && !TournamentChips.Active))
+            if (NetworkServer.active && !MatchHandler.isOffline())
+            {
+                if (!TournamentChips.Active)
+                {
+                    NetworkGameManager seats = NetworkGameManager.Instance;
+                    CasinoRounds.Open("Poker", seats != null ? seats.transactionId : null, PokerFlow.Hand,
+                        seats != null && seats.creatorData != null ? seats.creatorData.playerId : null,
+                        seats != null && seats.joinerData != null ? seats.joinerData.playerId : null,
+                        roundId => { if (NetworkGameManager.Instance != null) NetworkGameManager.Instance.RiseEventRpc((int)EnumNetworkEventCodes.SetRoundId, roundId); });
+                }
+            }
+            else if (MatchHandler.isOffline())
             {
                 // Reset so stale IDs from a previous round are never re-used
                 staticVariables.CurrentRoundID = null;

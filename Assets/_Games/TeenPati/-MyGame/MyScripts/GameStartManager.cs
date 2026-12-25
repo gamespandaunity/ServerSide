@@ -473,6 +473,14 @@ namespace TeenPattiGame
             }
 
             TPLog.Flow("GameStartManager", "Asking backend to open a new round for challenge " + challengeId);
+            if (NetworkServer.active && !MatchHandler.isOffline())
+            {
+                TeenPattiNNetworkManager tp = TeenPattiNNetworkManager.instance;
+                CasinoRounds.Open("Teen Patti", challengeId, tp != null ? tp.handId + 1 : 1,   // the deal below begins the next hand
+                    tp != null ? tp.PlayerIdForSeat(TeenPattiNNetworkManager.TPSeat.Creator) : null, tp != null ? tp.PlayerIdForSeat(TeenPattiNNetworkManager.TPSeat.Joiner) : null,
+                    roundId => { if (TeenPattiNNetworkManager.instance != null) TeenPattiNNetworkManager.instance.RpcSetRoundValue("", roundId); });
+                return;
+            }
             StartCoroutine(ServerConnection.GetApiRequest(ServerConnection.Start_Round_casino_Url + challengeId, jsonString =>
              {
                  JObject jsonObj = JObject.Parse(jsonString);

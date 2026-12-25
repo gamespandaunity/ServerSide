@@ -276,8 +276,8 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
             return;
         }
 
-        string roundId = staticVariables.CurrentRoundID;
-        if (string.IsNullOrEmpty(roundId))
+        CasinoRounds.Round round = CasinoRounds.Current;
+        if (round == null || !round.Usable)
         {
             if (MatchFlow.Enabled) MatchFlow.Log(FlowGame, $"hand {handId} NOT settled ({why}) — no casino round id");
             TPLog.Warn("TeenPattiNNetworkManager", "Hand " + handId + " NOT settled (" + why
@@ -319,8 +319,7 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
 
         Dictionary<string, string> data = new Dictionary<string, string>
         {
-            { "round_id", roundId },
-            { "winner_id", winnerId },
+            { "winner_id", PlayerId.Normalize(winnerId) },
             { "winner_amount", pot.ToString() },
             { "first_player_amount", creatorStake.ToString() },
             { "second_player_amount", joinerStake.ToString() },
@@ -328,7 +327,7 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
 
         settledForHandId = handId;
         TPLog.Change("TeenPattiNNetworkManager", "settlement", "Hand " + handId + " won by " + winner
-            + " (playerId '" + winnerId + "', pot " + pot + ") because " + why + " -> closing round " + roundId);
+            + " (playerId '" + winnerId + "', pot " + pot + ") because " + why + " -> closing round " + (round.Id ?? "(still opening)"));
 
         if (MatchFlow.Enabled)
         {
@@ -345,18 +344,12 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
                 $"pot {pot}; staked {FlowSeatName(TPSeat.Creator)} {SeatStake(TPSeat.Creator)} – {SeatStake(TPSeat.Joiner)} {FlowSeatName(TPSeat.Joiner)}");
         }
 
-        StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data,
-            accepted =>
-            {
-                TPLog.Flow("TeenPattiNNetworkManager", "Round " + roundId + " closed by the backend");
-            },
-            rejected =>
-            {
-                // Drop the guard so a later terminal path can try again rather than losing the
-                // payout silently - the same retry rule ApiAndRoomManager.DrawChallenge follows.
-                settledForHandId = -1;
-                TPLog.Warn("TeenPattiNNetworkManager", "Round " + roundId + " REJECTED by the backend: " + rejected);
-            }, withSettlementAuth: true));
+        int hand = handId;
+        CasinoRounds.Settle("Teen Patti", round, data, (saved, said) =>
+        {
+            // Drop the guard so a later terminal path of this hand can try again rather than losing the payout silently.
+            if (!saved && settledForHandId == hand) settledForHandId = -1;
+        });
     }
 
     /// <summary>A tournament hand: the same winner and stakes as an ordinary hand, counted in the match's chips
