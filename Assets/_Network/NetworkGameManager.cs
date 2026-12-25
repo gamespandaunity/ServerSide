@@ -1365,7 +1365,7 @@ public class NetworkGameManager : NetworkBehaviour
     const float AI_WALKOVER_DELAY_SECONDS = 8f;
 
     /// <summary>A game whose result its server can already see (Cricket's finished chase) names the real winner here before
-    /// a disconnect decides the match: given the would-be disconnect winner, returns the decided winner or null.</summary>
+    /// a disconnect decides the match: given the would-be disconnect winner, returns the decided winner, "draw" (nobody wins), or null.</summary>
     public static System.Func<string, string> DisconnectWinnerOverride;
 
     [Server]
@@ -1374,6 +1374,13 @@ public class NetworkGameManager : NetworkBehaviour
         if (!_disconnectWinnerDeclared && DisconnectWinnerOverride != null)
         {
             string decided = DisconnectWinnerOverride(winnerId);
+            if (decided == "draw")
+            {
+                // Level at the end: whoever left last must not be paid. Sends the draw again if the backend refused it.
+                Debug.Log($"[NetworkGameManager] The match already ended level; {winnerId} does not win by disconnect.");
+                ApiAndRoomManager._instance.DrawChallenge(transactionId);
+                return;
+            }
             if (!string.IsNullOrEmpty(decided) && !PlayerId.Same(decided, winnerId))
             {
                 Debug.Log($"[NetworkGameManager] The match was already decided for {decided}; not {winnerId} by disconnect.");
