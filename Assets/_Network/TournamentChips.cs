@@ -142,6 +142,17 @@ public static class TournamentChips
             End(Leader(), "match time over");
     }
 
+    /// <summary>A hand with a shared pot: both keep their chips. Counted once, like <see cref="HandSettled"/>.</summary>
+    [Server]
+    public static void HandShared(string why)
+    {
+        if (!Active || over || (settledHandNo == handNo && handNo > 0)) return;
+        settledHandNo = handNo;
+        Debug.Log($"[TournamentChips] hand {handNo}: pot shared ({why}) -> chips {chips[0]} / {chips[1]}");
+        Push();
+        if (timeUp) End(Leader(), "match time over");
+    }
+
     static long Clamp(BigInteger stake, long have)
     {
         if (stake <= 0) return 0;

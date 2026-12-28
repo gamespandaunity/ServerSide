@@ -1402,6 +1402,7 @@ namespace POKER
                 if (NetworkServer.active)
                 {
                     if (winner && PokerAwayWatch.Refuses(this)) return;
+                    if (winner && ServerDecidedShowdown()) return;
                     if (winner && PokerFlow.FirstResult())
                         MatchFlow.SendResult(ownerPlayerId, PokerFlow.Winner(this), PokerFlow.Chips());
                     RPCWinner(winner);
@@ -1416,10 +1417,42 @@ namespace POKER
             }
         }
 
+        static int showdownHand = -1;   // the hand whose showdown is already decided
+
+        /// <summary>
+        /// A win was claimed at the showdown: the server compares the two hands itself, from the cards it dealt, and pays the
+        /// better one whoever claimed. Both phones claimed for both players, and a hand that lost only on a kicker passed as
+        /// equal, so the first claim took the pot (29 Dec 2026). Equal hands: nobody pays, each keeps what they put in.
+        /// False when the hand did not go to a showdown (a fold, a player who left): the claim goes on as before.
+        /// </summary>
+        [Server]
+        bool ServerDecidedShowdown()
+        {
+            if (!PokerScoreCalculation.TryShowdown(out PlayerInfo best)) return false;
+            if (showdownHand == PokerFlow.Hand) return true;
+            showdownHand = PokerFlow.Hand;
+            if (best != null)
+            {
+                if (PokerFlow.FirstResult())
+                    MatchFlow.SendResult(best.ownerPlayerId, PokerFlow.Winner(best), PokerFlow.Chips());
+                best.RPCWinner(true);
+                best.ServerStartSettleWatch();
+                return true;
+            }
+            string why = $"equal hands, pot {PokerFlow.Pot()} shared";
+            Debug.Log($"[Poker] hand {PokerFlow.Hand}: {why}");
+            MatchFlow.Log("Poker", $"showdown: {why} — each player keeps what they put in");
+            RPCWinner(true);
+            if (TournamentChips.Active) TournamentChips.HandShared("poker hand");
+            else CasinoRounds.CloseUnpaid("Poker", CasinoRounds.Current, why);
+            return true;
+        }
+
         [Command(requiresAuthority = false)]
         public void CmdIAmWinner(bool winner)
         {
             if (winner && PokerAwayWatch.Refuses(this)) return;   // the match is already decided for the other player
+            if (winner && ServerDecidedShowdown()) return;
             // Server-side validation: each client independently determines the winner,
             // but if hand ranks aren't fully synced, each client may claim itself as winner.
             // The server has both players' ranks (stored in CmdUpdateHandRankLabel) and

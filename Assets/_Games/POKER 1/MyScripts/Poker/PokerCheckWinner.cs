@@ -162,7 +162,7 @@ namespace POKER
 
             int rank = 0;//highRankOnFirstRound >= highRankOnSecondRound ? highRankOnFirstRound : highRankOnSecondRound;
             int score = 0;
-            if (highRankOnFirstRound >= highRankOnSecondRound)
+            if (!PokerScoreCalculation.Better(highRankOnSecondRound, scoress2, highRankOnFirstRound, scoress1))
             {
                 rank = highRankOnFirstRound;
                 score = scoress1;
@@ -173,25 +173,25 @@ namespace POKER
                 score = scoress2;
             }
             PokerScoreCalculation.CalculateRankAndScores(playerInfo.Hole_Card1, playerInfo.Hole_Card2, Community_Cards[0], Community_Cards[1], Community_Cards[2]);
-            if (rank < PokerScoreCalculation.Rank)
+            if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rank, score))
             {
                 rank = PokerScoreCalculation.Rank;
                 score = PokerScoreCalculation.Scores;
             }
             PokerScoreCalculation.CalculateRankAndScores(playerInfo.Hole_Card1, playerInfo.Hole_Card2, Community_Cards[0], Community_Cards[1], Community_Cards[3]);
-            if (rank < PokerScoreCalculation.Rank)
+            if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rank, score))
             {
                 rank = PokerScoreCalculation.Rank;
                 score = PokerScoreCalculation.Scores;
             }
             PokerScoreCalculation.CalculateRankAndScores(playerInfo.Hole_Card1, playerInfo.Hole_Card2, Community_Cards[0], Community_Cards[2], Community_Cards[3]);
-            if (rank < PokerScoreCalculation.Rank)
+            if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rank, score))
             {
                 rank = PokerScoreCalculation.Rank;
                 score = PokerScoreCalculation.Scores;
             }
             PokerScoreCalculation.CalculateRankAndScores(playerInfo.Hole_Card1, playerInfo.Hole_Card2, Community_Cards[1], Community_Cards[2], Community_Cards[3]);
-            if (rank < PokerScoreCalculation.Rank)
+            if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rank, score))
             {
                 rank = PokerScoreCalculation.Rank;
                 score = PokerScoreCalculation.Scores;
@@ -221,7 +221,7 @@ namespace POKER
 
                 int rankAi = 0;//highRankOnFirstRound >= highRankOnSecondRound ? highRankOnFirstRound : highRankOnSecondRound;
                 int scoreAi = 0;
-                if (highRankOnFirstRoundAi >= highRankOnSecondRoundAi)
+                if (!PokerScoreCalculation.Better(highRankOnSecondRoundAi, scoress2Ai, highRankOnFirstRoundAi, scoress1Ai))
                 {
                     rankAi = highRankOnFirstRoundAi;
                     scoreAi = scoress1Ai;
@@ -232,25 +232,25 @@ namespace POKER
                     scoreAi = scoress2Ai;
                 }
                 PokerScoreCalculation.CalculateRankAndScores(AiInfo.Hole_Card1, AiInfo.Hole_Card2, Community_Cards[0], Community_Cards[1], Community_Cards[2]);
-                if (rankAi < PokerScoreCalculation.Rank)
+                if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rankAi, scoreAi))
                 {
                     rankAi = PokerScoreCalculation.Rank;
                     scoreAi = PokerScoreCalculation.Scores;
                 }
                 PokerScoreCalculation.CalculateRankAndScores(AiInfo.Hole_Card1, AiInfo.Hole_Card2, Community_Cards[0], Community_Cards[1], Community_Cards[3]);
-                if (rankAi < PokerScoreCalculation.Rank)
+                if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rankAi, scoreAi))
                 {
                     rankAi = PokerScoreCalculation.Rank;
                     scoreAi = PokerScoreCalculation.Scores;
                 }
                 PokerScoreCalculation.CalculateRankAndScores(AiInfo.Hole_Card1, AiInfo.Hole_Card2, Community_Cards[0], Community_Cards[2], Community_Cards[3]);
-                if (rankAi < PokerScoreCalculation.Rank)
+                if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rankAi, scoreAi))
                 {
                     rankAi = PokerScoreCalculation.Rank;
                     scoreAi = PokerScoreCalculation.Scores;
                 }
                 PokerScoreCalculation.CalculateRankAndScores(AiInfo.Hole_Card1, AiInfo.Hole_Card2, Community_Cards[1], Community_Cards[2], Community_Cards[3]);
-                if (rankAi < PokerScoreCalculation.Rank)
+                if (PokerScoreCalculation.Better(PokerScoreCalculation.Rank, PokerScoreCalculation.Scores, rankAi, scoreAi))
                 {
                     rankAi = PokerScoreCalculation.Rank;
                     scoreAi = PokerScoreCalculation.Scores;
@@ -266,6 +266,8 @@ namespace POKER
 
         public void UpdateRankOnFiveCardState(PlayerInfo playerInfo)
         {
+            // Start from the five on the table (it started from whatever hand had been counted last).
+            PokerResultCheck(Community_Cards);
             playerInfo.PokerPlayerCurrentRank = PokerScoreCalculation.Rank;
             playerInfo.PokerScores = PokerScoreCalculation.Scores;
             playerInfo.HighRankingCards = new CardProperty[5];
@@ -431,7 +433,7 @@ namespace POKER
             PokerResultCheck(Altered_Community_Cards);
             int rankOfCards = PokerScoreCalculation.Rank;
             int scoreOfCards = PokerScoreCalculation.Scores;
-            if (rankOfCards > playerInfo.PokerPlayerCurrentRank)
+            if (PokerScoreCalculation.Better(rankOfCards, scoreOfCards, playerInfo.PokerPlayerCurrentRank, playerInfo.PokerScores))
             {
                 playerInfo.PokerPlayerCurrentRank = rankOfCards;
                 playerInfo.PokerScores = scoreOfCards;
@@ -464,7 +466,7 @@ namespace POKER
                     PokerResultCheck(Altered_Community_Cards);
                     int rankOfCards = PokerScoreCalculation.Rank;
                     int scoreOfCards = PokerScoreCalculation.Scores;
-                    if (rankOfCards > playerInfo.PokerPlayerCurrentRank)
+                    if (PokerScoreCalculation.Better(rankOfCards, scoreOfCards, playerInfo.PokerPlayerCurrentRank, playerInfo.PokerScores))
                     {
                         playerInfo.PokerPlayerCurrentRank = rankOfCards;
                         playerInfo.PokerScores = scoreOfCards;
@@ -567,32 +569,15 @@ namespace POKER
             for (int i = 0; i < numberOfPlayers; i++)
             {
                 PlayerInfo pInfo = psm.PlayingList[i];
-                int[] cardsIntArray = new int[5];
-                for (int j = 0; j < pInfo.HighRankingCards.Length; j++)
-                    cardsIntArray[j] = pInfo.HighRankingCards[j].Power;
-
-                int[] holeCardsIntArray = new int[2];
-                holeCardsIntArray[0] = pInfo.Hole_Card1.Power;
-                holeCardsIntArray[1] = pInfo.Hole_Card2.Power;
-
-                Array.Sort(cardsIntArray);
-                Array.Reverse(cardsIntArray);
-
-                Array.Sort(holeCardsIntArray);
-                Array.Reverse(holeCardsIntArray);
-
-                //int playerViewID, int rank, int scores, int[] HighRankingCards, int[] HoleCards
-                PlayerDataPoker onePlayerData;
-                if (!MatchHandler.isOffline())
-                    onePlayerData = new PlayerDataPoker(pInfo.playerCustomProperties.name, pInfo.View_ID_Offline, pInfo.PokerPlayerCurrentRank, pInfo.PokerScores, cardsIntArray, holeCardsIntArray);
-                else
+                // From the cards on this phone, so an opponent on an older app counts right too; the synced numbers when a
+                // card is missing. The seat in PlayingList names the player: online both seats have the same View_ID_Offline.
+                if (!PokerScoreCalculation.TryBest(pInfo, out int rank, out int scores))
                 {
-
-                    onePlayerData = new PlayerDataPoker(pInfo.gameObject.name, pInfo.View_ID_Offline, pInfo.PokerPlayerCurrentRank, pInfo.PokerScores, cardsIntArray, holeCardsIntArray);
-
-
+                    rank = pInfo.PokerPlayerCurrentRank;
+                    scores = pInfo.PokerScores;
                 }
-
+                string playerName = !MatchHandler.isOffline() ? pInfo.playerCustomProperties.name : pInfo.gameObject.name;
+                PlayerDataPoker onePlayerData = new PlayerDataPoker(playerName, i, rank, scores);
 
                 // Add the player to the array
                 playersArray[i] = onePlayerData;
@@ -601,25 +586,19 @@ namespace POKER
             // Sort the array of players
             Array.Sort(playersArray, new PokerPlayerComparer());
 
-            // Dividing reward if two players have same rank and same hole cards 
-            bool isRewardSplit = false;
-            if (playersArray[0].rank == playersArray[1].rank)
-            {
-                if (playersArray[0].HoleCards[0] == playersArray[1].HoleCards[0] && playersArray[0].HoleCards[1] == playersArray[1].HoleCards[1])
-                {
-                    isRewardSplit = true;
-                }
-            }
+            // Equal hands share the pot.
+            bool isRewardSplit = playersArray.Length > 1
+                && playersArray[0].rank == playersArray[1].rank && playersArray[0].scores == playersArray[1].scores;
 
             for (int i = 0; i < psm.PlayingList.Count; i++)
             {
                 PlayerInfo pInfo = psm.PlayingList[i];
                 Debug.Log("<color=yellow>Player Name: " + pInfo.View_ID_Offline + "   Rank: " + pInfo.PokerPlayerCurrentRank + "   Score: " + pInfo.PokerScores + "</color>");
                 Debug.Log("<color=yellow>Player Name: " + playersArray[0].playerViewID + "   Rank: " + playersArray[0].playerName + "   Score: " + playersArray[0].scores + "</color>");
-                Debug.Log("<color=yellow>Player Name: " + playersArray[1].playerViewID + "   Rank: " + playersArray[1].playerName + "   Score: " + playersArray[1].scores + "</color>");
+                if (playersArray.Length > 1) Debug.Log("<color=yellow>Player Name: " + playersArray[1].playerViewID + "   Rank: " + playersArray[1].playerName + "   Score: " + playersArray[1].scores + "</color>");
                 if (!MatchHandler.isOffline())
                 {
-                    if (pInfo.View_ID_Offline== playersArray[0].playerViewID)
+                    if (i == playersArray[0].playerViewID)
                     {
                         // Debug.LogError("Player Name: " + pInfo.player.NickName);
                         pInfo.IAmWinner(true);
@@ -645,7 +624,7 @@ namespace POKER
                 }
                 else
                 {
-                    if (pInfo.View_ID_Offline == playersArray[0].playerViewID)
+                    if (i == playersArray[0].playerViewID)
                     {
                         // Debug.LogError("Player Name: " + pInfo.player.NickName);
                         pInfo.IAmWinner(true);
@@ -686,7 +665,7 @@ namespace POKER
                 {
                     if (!MatchHandler.isOffline())
                     {
-                        if (pInfo.View_ID_Offline == playersArray[1].playerViewID)
+                        if (i == playersArray[1].playerViewID)
                         {
                             // Debug.LogError("Player Name: " + pInfo.player.NickName);
                             pInfo.IAmWinner(true);
@@ -709,7 +688,7 @@ namespace POKER
                     }
                     else
                     {
-                        if (pInfo.View_ID_Offline == playersArray[1].playerViewID)
+                        if (i == playersArray[1].playerViewID)
                         {
                             // Debug.LogError("Player Name: " + pInfo.player.NickName);
                             pInfo.IAmWinner(true);
@@ -919,108 +898,21 @@ namespace POKER
         public int playerViewID;
         public int rank;
         public int scores;
-        public int[] HighRankingCards = new int[5];
-        public int[] HoleCards = new int[2];
 
-        public PlayerDataPoker(string namee, int playerViewID, int rank, int scores, int[] HighRankingCards, int[] HoleCards)
+        public PlayerDataPoker(string namee, int playerViewID, int rank, int scores)
         {
             this.playerName = namee;
             this.playerViewID = playerViewID;
             this.rank = rank;
             this.scores = scores;
-            this.HighRankingCards = HighRankingCards;
-            this.HoleCards = HoleCards;
         }
 
     }
     public class PokerPlayerComparer : IComparer<PlayerDataPoker>
     {
-        public int Compare(PlayerDataPoker a, PlayerDataPoker b)
-        {
-            if (a.rank != b.rank)
-            {
-                return b.rank.CompareTo(a.rank); // Sort by rank, high rank at index 0
-            }
-            else if (a.rank == 10 || a.rank == 9)
-            {
-                return b.scores.CompareTo(a.scores); // Sort by scores for rank 10 and 9
-            }
-            else if (a.rank == 6 || a.rank == 5)
-            {
-                for (int i = 0; i < 5; i++)
-                {
-                    if (a.HighRankingCards[i] != b.HighRankingCards[i])
-                    {
-                        return b.HighRankingCards[i].CompareTo(a.HighRankingCards[i]);
-                    }
-                }
-            }
-            else if (a.rank >= 4)
-            {
-                //return b.scores.CompareTo(a.scores); // Sort by scores for rank 4 and above
-                int scoreComparison = b.scores.CompareTo(a.scores);
-                if (scoreComparison != 0)
-                {
-                    return scoreComparison; // Compare scores
-                }
-
-                int holeCard1Comparison = b.HoleCards[1].CompareTo(a.HoleCards[1]);
-                if (holeCard1Comparison != 0)
-                {
-                    return holeCard1Comparison; // Compare HoleCards[1]
-                }
-
-                return b.HoleCards[0].CompareTo(a.HoleCards[0]); // Compare HoleCards[0], high HoleCard wins
-            }
-            else if (a.rank >= 3)
-            {
-                //return b.scores.CompareTo(a.scores); // Sort by scores for rank 3 and above
-                int scoreComparison = b.scores.CompareTo(a.scores);
-                if (scoreComparison != 0)
-                {
-                    return scoreComparison; // Compare scores
-                }
-
-                int holeCard1Comparison = b.HoleCards[1].CompareTo(a.HoleCards[1]);
-                if (holeCard1Comparison != 0)
-                {
-                    return holeCard1Comparison; // Compare HoleCards[1]
-                }
-
-                return b.HoleCards[0].CompareTo(a.HoleCards[0]); // Compare HoleCards[0], high HoleCard wins
-            }
-            else if (a.rank == 2)
-            {
-                int scoreComparison = b.scores.CompareTo(a.scores);
-                if (scoreComparison != 0)
-                {
-                    return scoreComparison; // Compare scores
-                }
-
-                int holeCard1Comparison = b.HoleCards[1].CompareTo(a.HoleCards[1]);
-                if (holeCard1Comparison != 0)
-                {
-                    return holeCard1Comparison; // Compare HoleCards[1]
-                }
-
-                return b.HoleCards[0].CompareTo(a.HoleCards[0]); // Compare HoleCards[0], high HoleCard wins
-            }
-            else if (a.rank == 1)
-            {
-                //return b.HoleCards[1].CompareTo(a.HoleCards[1]); // Sort by HoleCards[1] for rank 1
-                int holeCard0Comparison = b.HoleCards[0].CompareTo(a.HoleCards[0]);
-                int holeCard1Comparison = b.HoleCards[1].CompareTo(a.HoleCards[1]);
-
-                if (holeCard0Comparison != 0)
-                {
-                    return holeCard0Comparison;
-                }
-
-                return holeCard1Comparison;
-            }
-
-            return b.HoleCards[1].CompareTo(a.HoleCards[1]); // Default case: Sort by HoleCards[1]
-        }
+        // Best hand first. The score already holds every card that counts.
+        public int Compare(PlayerDataPoker a, PlayerDataPoker b) =>
+            a.rank != b.rank ? b.rank.CompareTo(a.rank) : b.scores.CompareTo(a.scores);
     }
     #endregion
 }

@@ -1,274 +1,80 @@
 //
 using System;
+using System.Collections.Generic;
+using GamesPanda.Tables;
 
 namespace POKER
 {
+    /// <summary>
+    /// Rank (1 high card ... 9 straight flush, 10 royal flush) and score of a hand. The strength comes from the tables'
+    /// <see cref="PokerHand"/>: until 29 Dec 2026 the score here left out the kickers, the second pair and A-2-3-4-5, so a
+    /// better hand counted as equal and the first claim took the pot.
+    /// </summary>
     public static class PokerScoreCalculation
     {
         public static int Rank;
+        /// <summary>The cards that decide between two hands of the same rank, most important first (base 15).</summary>
         public static int Scores;
-        public static int[] CardValuesArrayForPlayer = { 0, 0, 0, 0, 0 };
 
-        // Getting Rank and Score w.r.t cards
+        const long OneRank = 15L * 15 * 15 * 15 * 15;
+
         public static void CalculateRankAndScores(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
         {
-            if (IsRoyalFlush(card1, card2, card3, card4, card5))
-            {
-                Rank = 10;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsStraightFlush(card1, card2, card3, card4, card5))
-            {
-                Rank = 9;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsFourOfAKind(card1, card2, card3, card4, card5))
-            {
-                Rank = 8;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsFullHouse(card1, card2, card3, card4, card5))
-            {
-                Rank = 7;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (isFlush(card1, card2, card3, card4, card5))
-            {
-                Rank = 6;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsStraight(card1, card2, card3, card4, card5))
-            {
-                Rank = 5;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsThreeOfAKind(card1, card2, card3, card4, card5))
-            {
-                Rank = 4;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsTwoPair(card1, card2, card3, card4, card5))
-            {
-                Rank = 3;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else if (IsOnePair(card1, card2, card3, card4, card5))
-            {
-                Rank = 2;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-            else //if (IsHighCard(card1, card2, card3, card4, card5))
-            {
-                Rank = 1;
-                //Scores = card1.Power + card2.Power + card3.Power;
-            }
-
+            Set(PokerHand.Five(new[] { Of(card1), Of(card2), Of(card3), Of(card4), Of(card5) }, out _));
         }
-
 
         public static void CalculateRankAndScores(CardProperty card1, CardProperty card2)
         {
-            if (card1.Power == card2.Power)
-            {
-                Rank = 2;
-            }
-            else
-            {
-                Rank = 1;
-            }
+            int a = (int)card1.Card, b = (int)card2.Card;
+            Rank = a == b ? 2 : 1;
+            Scores = Math.Max(a, b) * 15 + Math.Min(a, b);
         }
 
-        static bool isSameSuit(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
+        public static bool Better(int rank, int scores, int thanRank, int thanScores) =>
+            rank != thanRank ? rank > thanRank : scores > thanScores;
+
+        static void Set(long strength)
         {
-            return card1.Suit == card2.Suit && card2.Suit == card3.Suit && card3.Suit == card4.Suit && card4.Suit == card5.Suit;
+            Rank = (int)(strength / OneRank);
+            Scores = (int)(strength % OneRank);
+            if (Rank == (int)PokerHand.Category.StraightFlush && Scores / (15 * 15 * 15 * 15) == 14) Rank = 10;
         }
 
-        // Ranking calculatin
-        #region Checking Poker Community Card ranking and values
-        static bool IsRoyalFlush(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
+        static Card Of(CardProperty c) => new Card((int)c.Card, (int)c.Suit);
+
+        // ---- Showdown, from the cards themselves ----------------------------------------------------------------------
+
+        /// <summary>Best hand of a player's two cards and the five on the table. False while any of them is missing.</summary>
+        public static bool TryBest(PlayerInfo p, out int rank, out int scores)
         {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (isSameSuit(card1, card2, card3, card4, card5))
+            rank = scores = 0;
+            var board = PokerCheckWinner.Instance != null ? PokerCheckWinner.Instance.Community_Cards : null;
+            if (p == null || p.Hole_Card1 == null || p.Hole_Card2 == null || board == null || board.Length != 5) return false;
+            var cards = new List<Card>(7) { Of(p.Hole_Card1), Of(p.Hole_Card2) };
+            foreach (var c in board)
             {
-                if (aryOfEnums[0] == aryOfEnums[1] + 1 && aryOfEnums[1] == aryOfEnums[2] + 1 && aryOfEnums[2] == aryOfEnums[3] + 1 && aryOfEnums[3] == aryOfEnums[4] + 1 && aryOfEnums[0] == 14)
-                {
-                    Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                    return true;
-                }
-                else
-                    return false;
+                if (c == null) return false;
+                cards.Add(Of(c));
             }
-            else
-                return false;
-        }
-
-        static bool IsStraightFlush(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (isSameSuit(card1, card2, card3, card4, card5))
-            {
-                if (aryOfEnums[0] == aryOfEnums[1] + 1 && aryOfEnums[1] == aryOfEnums[2] + 1 && aryOfEnums[2] == aryOfEnums[3] + 1 && aryOfEnums[3] == aryOfEnums[4] + 1)
-                {
-                    Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                    return true;
-                }
-                else
-                    return false;
-            }
-            else
-                return false;
-        }
-
-        static bool IsFourOfAKind(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[1] == aryOfEnums[2] && aryOfEnums[2] == aryOfEnums[3])
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3];
-                return true;
-            }
-            else if (aryOfEnums[1] == aryOfEnums[2] && aryOfEnums[2] == aryOfEnums[3] && aryOfEnums[3] == aryOfEnums[4])
-            {
-
-                Scores = aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                return true;
-            }
-            else
-                return false;
-        }
-
-
-        static bool IsFullHouse(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[1] == aryOfEnums[2] && aryOfEnums[3] == aryOfEnums[4])
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2];
-                return true;
-            }
-            else if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[2] == aryOfEnums[3] && aryOfEnums[3] == aryOfEnums[4])
-            {
-                Scores = aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                return true;
-            }
-            else
-                return false;
-        }
-
-        static bool isFlush(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            Scores = card1.Power + card2.Power + card3.Power + card4.Power + card5.Power;
-            return card1.Suit == card2.Suit && card2.Suit == card3.Suit && card3.Suit == card4.Suit && card4.Suit == card5.Suit;
-        }
-
-        static bool IsStraight(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] + 1 && aryOfEnums[1] == aryOfEnums[2] + 1 && aryOfEnums[2] == aryOfEnums[3] + 1 && aryOfEnums[3] == aryOfEnums[4] + 1)
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                return true;
-            }
-            else
-                return false;
-
-        }
-
-        static bool IsThreeOfAKind(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[1] == aryOfEnums[2])
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1] + aryOfEnums[2];
-                return true;
-            }
-            else if (aryOfEnums[1] == aryOfEnums[2] && aryOfEnums[2] == aryOfEnums[3])
-            {
-                Scores = aryOfEnums[1] + aryOfEnums[2] + aryOfEnums[3];
-                return true;
-            }
-            else if (aryOfEnums[2] == aryOfEnums[3] && aryOfEnums[3] == aryOfEnums[4])
-            {
-                Scores = aryOfEnums[2] + aryOfEnums[3] + aryOfEnums[4];
-                return true;
-            }
-            else
-                return false;
-        }
-
-        static bool IsTwoPair(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[2] == aryOfEnums[3])
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1];
-                return true;
-            }
-            else if (aryOfEnums[1] == aryOfEnums[2] && aryOfEnums[3] == aryOfEnums[4])
-            {
-                Scores = aryOfEnums[1] + aryOfEnums[2];
-                return true;
-            }
-            else if (aryOfEnums[0] == aryOfEnums[1] && aryOfEnums[3] == aryOfEnums[4])
-            {
-                Scores = aryOfEnums[0] + aryOfEnums[1];
-                return true;
-            }
-            else
-                return false;
-        }
-
-        static bool IsOnePair(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
-            int[] aryOfEnums = CardsArray(card1, card2, card3, card4, card5);
-
-            if (aryOfEnums[0] == aryOfEnums[1] || aryOfEnums[1] == aryOfEnums[2] || aryOfEnums[2] == aryOfEnums[3] || aryOfEnums[3] == aryOfEnums[4])
-            {
-                if (aryOfEnums[0] == aryOfEnums[1])
-                    Scores = aryOfEnums[0] + aryOfEnums[1];
-                if (aryOfEnums[1] == aryOfEnums[2])
-                    Scores = aryOfEnums[1] + aryOfEnums[2];
-                if (aryOfEnums[2] == aryOfEnums[3])
-                    Scores = aryOfEnums[2] + aryOfEnums[3];
-                if (aryOfEnums[3] == aryOfEnums[4])
-                    Scores = aryOfEnums[3] + aryOfEnums[4];
-                return true;
-            }
-            else
-                return false;
-        }
-
-        static bool IsHighCard(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
-        {
+            Set(PokerHand.Best(cards));
+            rank = Rank;
+            scores = Scores;
             return true;
         }
 
-        #endregion
-
-        // Cards sorting ascending
-        #region Sorting the array
-        static int[] CardsArray(CardProperty card1, CardProperty card2, CardProperty card3, CardProperty card4, CardProperty card5)
+        /// <summary>An online hand that went to the showdown between two players. winner = null: equal hands, the pot is
+        /// shared. False when it is not one (a fold, a player who left, cards missing).</summary>
+        public static bool TryShowdown(out PlayerInfo winner)
         {
-            int[] tmpAry = { 0, 0, 0, 0, 0 };
-            tmpAry[0] = (int)card1.Card;
-            tmpAry[1] = (int)card2.Card;
-            tmpAry[2] = (int)card3.Card;
-            tmpAry[3] = (int)card4.Card;
-            tmpAry[4] = (int)card5.Card;
-
-
-            Array.Sort(tmpAry);
-            Array.Reverse(tmpAry);
-            CardValuesArrayForPlayer = tmpAry;
-            return tmpAry;
+            winner = null;
+            var psm = PlayerStateManager.Instance;
+            var room = RoomStateManager.Instance;
+            if (MatchHandler.isOffline() || psm == null || room == null || psm.PlayingList == null || psm.PlayingList.Count != 2) return false;
+            if (room.CurrentRoomState != RoomState.STATE.WaitingForResults) return false;
+            PlayerInfo a = psm.PlayingList[0], b = psm.PlayingList[1];
+            if (!TryBest(a, out int ra, out int sa) || !TryBest(b, out int rb, out int sb)) return false;
+            winner = Better(ra, sa, rb, sb) ? a : Better(rb, sb, ra, sa) ? b : null;
+            return true;
         }
-        #endregion
     }
 }

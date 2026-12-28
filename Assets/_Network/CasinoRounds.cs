@@ -88,6 +88,15 @@ public static class CasinoRounds
         MatchServerApi.Run(SettleRoutine(game, round, data, done));
     }
 
+    /// <summary>A hand that moves no coins (equal hands): nothing is sent, and no later result of the hand can pay it.
+    /// handle-rounds needs one winner, so it has no body for a shared pot.</summary>
+    public static void CloseUnpaid(string game, Round round, string why)
+    {
+        if (round == null || round.Settling || round.Settled) return;
+        round.Settled = true;
+        Report(game, $"round {round.Id} closed without a payment: {why}");
+    }
+
     static IEnumerator SettleRoutine(string game, Round round, Dictionary<string, string> data, Action<bool, string> done)
     {
         while (round.Opening) yield return null;
