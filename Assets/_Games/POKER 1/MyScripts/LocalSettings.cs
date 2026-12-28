@@ -56,6 +56,12 @@ namespace POKER
         public const int RemainingTikTimer = 5;
 
         public static BigInteger MinBetAmount = 1000;
+        public const int UsualBigBlind = 1000;
+
+        /// <summary>The big blind of an online 2-player challenge (owner 29 Dec 2026): the challenge's stake, so 100 plays
+        /// 50/100 where every stake played 500/1000. The match server posts the blinds, the phones build their raise steps
+        /// from the same number. The usual one when no stake is known.</summary>
+        public static BigInteger ChallengeBigBlind(int stake) => stake >= 2 ? stake : UsualBigBlind;
         public static BigInteger MinTieBetAmount = 64;
         /// <summary>
         /// Poker

@@ -384,6 +384,8 @@ namespace POKER
                 // A tournament match: its blinds (the phones post them), and the hand counts in match chips (TournamentChips).
                 if (TournamentChips.Active)
                     LocalSettings.MinBetAmount = TournamentChips.BigBlind;
+                else
+                    LocalSettings.MinBetAmount = LocalSettings.ChallengeBigBlind(NetworkGameManager.Instance != null ? NetworkGameManager.Instance.Prize : 0);
                 TournamentChips.HandBegan();
                 PokerFlow.Hand++;
                 if (PokerFlow.Hand == 1)
