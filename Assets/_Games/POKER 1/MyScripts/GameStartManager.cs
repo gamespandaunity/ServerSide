@@ -471,6 +471,20 @@ namespace POKER
                 // Reset so stale IDs from a previous round are never re-used
                 staticVariables.CurrentRoundID = null;
 
+                // On the match server: asked again when it fails, and the answer is in the match log (CasinoTableApi).
+                if (!MatchHandler.isOffline() && MatchServerApi.IsMatchServer)
+                {
+                    int hand = PokerFlow.Hand;
+                    StartCoroutine(CasinoTableApi.OpenMatchRound("Poker", hand, CasinoTableApi.MatchPlayers(), roundId =>
+                    {
+                        if (roundId == null || hand != PokerFlow.Hand) return;   // none, or this hand is over
+                        staticVariables.CurrentRoundID = roundId;
+                        if (NetworkGameManager.Instance != null)
+                            NetworkGameManager.Instance.RiseEventRpc((int)EnumNetworkEventCodes.SetRoundId, roundId);
+                    }));
+                    return;
+                }
+
                 string roundUrl = ServerConnection.Start_Round_casino_Url + ApiAndRoomManager._instance.winLoseChallengeId;
                 Debug.Log("[CreateRound] GET " + roundUrl + "  winLoseChallengeId=" + ApiAndRoomManager._instance.winLoseChallengeId);
 

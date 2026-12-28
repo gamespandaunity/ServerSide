@@ -62,6 +62,80 @@ public static class CasinoTableApi
         });
     }
 
+    // ── 2-seat matches: Teen Patti 2 and Poker 2 ──
+    // QA 26 and 28 Dec: five hands of five moved no coins and the phones never got a round id. The round was asked for with
+    // ServerConnection.GetApiRequest, the players' own helper: an answer without "_id" threw in its callback and was seen
+    // nowhere, nothing was asked twice, and the settlement's PostApiRequest needs values only a logged-in phone has
+    // (secrets, the loading object). Both calls go the way of the 3-6 seat tables now (MatchServerApi.Send), with retries,
+    // and every answer is in the match log.
+
+    /// <summary>Opens the round of a 2-seat match's hand: the route these games have always used (GET), then the tables'
+    /// (POST with the hand and its players). done(round id, or null).</summary>
+    public static IEnumerator OpenMatchRound(string game, int handNo, IList<string> players, Action<string> done)
+    {
+        string path = "/casinos/create-new-round/" + Tx, id = null;
+        for (int i = 1; i <= 3 && id == null; i++)
+        {
+            if (i > 1) yield return new WaitForSecondsRealtime(2f * (i - 1));
+            MatchServerApi.Reply r = default;
+            yield return MatchServerApi.Send("GET", path, null, x => r = x);
+            id = RoundId(r);
+            LogRound(game, handNo, "GET", id, r);
+            if (id != null) break;
+            var body = new Dictionary<string, object> { ["hand_no"] = handNo, ["players"] = players.ToArray() };
+            yield return MatchServerApi.Send("POST", path, body, x => r = x);
+            id = RoundId(r);
+            LogRound(game, handNo, "POST", id, r);
+        }
+        done?.Invoke(id);
+    }
+
+    /// <summary>Closes the round of a 2-seat match's hand (round_id, winner_id, winner_amount, first / second_player_amount).
+    /// A failure on the way is tried again with the same body; a refusal is final. done(ok, what the backend said).</summary>
+    public static IEnumerator SettleMatchRound(string game, Dictionary<string, string> data, Action<bool, string> done)
+    {
+        MatchServerApi.Reply r = default;
+        for (int i = 1; i <= 4; i++)
+        {
+            yield return MatchServerApi.Send("POST", ServerConnection.End_Round_casino_Url, data, x => r = x);
+            if (r.Answered && r.code < 500) break;
+            Debug.LogWarning($"[{game}] settle round {data["round_id"]} try {i} failed (HTTP {r.code} {r.error}); retrying");
+            if (i < 4) yield return new WaitForSecondsRealtime(2f * i);
+        }
+        // the old answer of this route need not carry "status": only a "status": false or an error is a refusal
+        bool refused = !r.Answered || r.code < 200 || r.code >= 300 || (r.json?["status"]?.Type == JTokenType.Boolean && !(bool)r.json["status"]);
+        string said = r.Answered ? $"HTTP {r.code} {r.message ?? r.body}" : r.error;
+        MatchFlow.Log(game, $"round {data["round_id"]} {(refused ? "NOT settled" : "settled")}: {said}");
+        done?.Invoke(!refused, said);
+    }
+
+    static string RoundId(MatchServerApi.Reply r)
+    {
+        if (!r.Answered || r.code < 200 || r.code >= 300) return null;
+        string id = r.json?["_id"]?.ToString();
+        if (string.IsNullOrEmpty(id)) id = (r.json?["data"] as JObject)?["_id"]?.ToString();
+        return string.IsNullOrEmpty(id) ? null : id;
+    }
+
+    static void LogRound(string game, int handNo, string verb, string id, MatchServerApi.Reply r)
+    {
+        string said = id != null ? "round " + id : r.Answered ? $"no round id, HTTP {r.code} {r.message ?? r.body}" : "no answer, " + r.error;
+        if (id != null) Debug.Log($"[{game}] hand {handNo}: {verb} create-new-round -> {said}");
+        else Debug.LogError($"[{game}] hand {handNo}: {verb} create-new-round -> {said}");
+        MatchFlow.Log(game, $"hand {handNo}: {verb} create-new-round: {said}");
+    }
+
+    /// <summary>The two players of this match, the creator first.</summary>
+    public static List<string> MatchPlayers()
+    {
+        var both = new List<string>();
+        var match = NetworkGameManager.Instance;
+        if (match == null) return both;
+        if (match.creatorData != null && !string.IsNullOrEmpty(match.creatorData.playerId)) both.Add(match.creatorData.playerId);
+        if (match.joinerData != null && !string.IsNullOrEmpty(match.joinerData.playerId)) both.Add(match.joinerData.playerId);
+        return both;
+    }
+
     /// <summary>Result id of a hand, the same on every retry: "{tx}:hand:{n}:1".</summary>
     public static string HandResultId(int handNo) => $"{Tx}:hand:{handNo}:1";
 

@@ -149,19 +149,22 @@ namespace POKER
             if (MatchFlow.Enabled)
                 MatchFlow.Log("Poker", $"round {roundId} settled by the server - winner {winnerId}, pot {first + second} ({first} + {second})");
 
-            StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data,
-                success =>
-                {
-                    settledRoundId = roundId;
-                    if (settlingRoundId == roundId) settlingRoundId = null;
-                    Debug.Log($"[RoundEnd] round {roundId} settled OK: {success}");
-                },
-                failure =>
-                {
-                    // Let a later result of the same hand (or a retry) try again rather than lose the payout.
-                    if (settlingRoundId == roundId) settlingRoundId = null;
-                    Debug.LogError($"[RoundEnd] SETTLE FAILED for round {roundId} (winner={winnerId}, first={first}, second={second}): {failure} - this hand was NOT credited on the backend.");
-                }));
+            void Settled(string success)
+            {
+                settledRoundId = roundId;
+                if (settlingRoundId == roundId) settlingRoundId = null;
+                Debug.Log($"[RoundEnd] round {roundId} settled OK: {success}");
+            }
+            void NotSettled(string failure)
+            {
+                // Let a later result of the same hand (or a retry) try again rather than lose the payout.
+                if (settlingRoundId == roundId) settlingRoundId = null;
+                Debug.LogError($"[RoundEnd] SETTLE FAILED for round {roundId} (winner={winnerId}, first={first}, second={second}): {failure} - this hand was NOT credited on the backend.");
+            }
+            if (MatchServerApi.IsMatchServer)
+                StartCoroutine(CasinoTableApi.SettleMatchRound("Poker", data, (ok, said) => { if (ok) Settled(said); else NotSettled(said); }));
+            else
+                StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data, Settled, NotSettled));
         }
 
         // Unused since the server settles by itself (kept so the Rpc table stays identical on both sides).

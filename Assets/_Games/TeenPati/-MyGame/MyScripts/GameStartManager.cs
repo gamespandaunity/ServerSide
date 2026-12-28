@@ -453,6 +453,8 @@ namespace TeenPattiGame
             return ApiAndRoomManager._instance != null ? ApiAndRoomManager._instance.winLoseChallengeId : null;
         }
 
+        int roundsAsked;   // hands of this match a round was asked for (match server)
+
         /// <summary>Opens the casino round for the hand about to be dealt. Must run before the hand
         /// finishes: the settlement call is keyed on the round id this returns, and until now nothing
         /// called this online, so staticVariables.CurrentRoundID stayed empty for every hand.
@@ -473,6 +475,23 @@ namespace TeenPattiGame
             }
 
             TPLog.Flow("GameStartManager", "Asking backend to open a new round for challenge " + challengeId);
+
+            // On the match server: asked again when it fails, and the answer is in the match log (CasinoTableApi).
+            if (!MatchHandler.isOffline() && MatchServerApi.IsMatchServer)
+            {
+                staticVariables.CurrentRoundID = null;   // never the last hand's
+                int hand = ++roundsAsked;
+                StartCoroutine(CasinoTableApi.OpenMatchRound("Teen Patti", hand, CasinoTableApi.MatchPlayers(), roundId =>
+                {
+                    if (roundId == null || hand != roundsAsked) return;   // none, or this hand is over
+                    staticVariables.CurrentRoundID = roundId;
+                    TPLog.Flow("GameStartManager", "Backend returned roundId=" + roundId);
+                    if (TeenPattiNNetworkManager.instance != null)
+                        TeenPattiNNetworkManager.instance.RpcSetRoundValue("", roundId);
+                }));
+                return;
+            }
+
             StartCoroutine(ServerConnection.GetApiRequest(ServerConnection.Start_Round_casino_Url + challengeId, jsonString =>
              {
                  JObject jsonObj = JObject.Parse(jsonString);

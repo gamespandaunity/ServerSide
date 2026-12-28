@@ -345,18 +345,21 @@ public class TeenPattiNNetworkManager : NetworkBehaviour
                 $"pot {pot}; staked {FlowSeatName(TPSeat.Creator)} {SeatStake(TPSeat.Creator)} – {SeatStake(TPSeat.Joiner)} {FlowSeatName(TPSeat.Joiner)}");
         }
 
-        StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data,
-            accepted =>
-            {
-                TPLog.Flow("TeenPattiNNetworkManager", "Round " + roundId + " closed by the backend");
-            },
-            rejected =>
-            {
-                // Drop the guard so a later terminal path can try again rather than losing the
-                // payout silently - the same retry rule ApiAndRoomManager.DrawChallenge follows.
-                settledForHandId = -1;
-                TPLog.Warn("TeenPattiNNetworkManager", "Round " + roundId + " REJECTED by the backend: " + rejected);
-            }, withSettlementAuth: true));
+        void Accepted(string said)
+        {
+            TPLog.Flow("TeenPattiNNetworkManager", "Round " + roundId + " closed by the backend");
+        }
+        void Rejected(string rejected)
+        {
+            // Drop the guard so a later terminal path can try again rather than losing the
+            // payout silently - the same retry rule ApiAndRoomManager.DrawChallenge follows.
+            settledForHandId = -1;
+            TPLog.Warn("TeenPattiNNetworkManager", "Round " + roundId + " REJECTED by the backend: " + rejected);
+        }
+        if (MatchServerApi.IsMatchServer)
+            StartCoroutine(CasinoTableApi.SettleMatchRound(FlowGame, data, (ok, said) => { if (ok) Accepted(said); else Rejected(said); }));
+        else
+            StartCoroutine(ServerConnection.PostApiRequest(ServerConnection.End_Round_casino_Url, data, Accepted, Rejected, withSettlementAuth: true));
     }
 
     /// <summary>A tournament hand: the same winner and stakes as an ordinary hand, counted in the match's chips
