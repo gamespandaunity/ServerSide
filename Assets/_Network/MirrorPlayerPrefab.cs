@@ -94,6 +94,31 @@ public class MirrorPlayerPrefab : NetworkBehaviour
         JoinTicketGate.OnTicket(sender, ticket);
     }
 
+    const int PokerGameId = 8;
+
+    /// <summary>
+    /// The stake of a 2-player Poker challenge, from its creator's phone: the backend keeps no stake on a casino challenge, so
+    /// this server started with 0 and every match played 500/1000 (staging, 29 Dec 2026). Only the creator, only before the
+    /// first hand, only when the deployment named none, and never above the usual big blind - the joiner's invite shows no
+    /// amount, so a phone must not be able to raise the blinds on them.
+    /// Same signature in the app's copy of this class, so Mirror matches the two.
+    /// </summary>
+    [Command(requiresAuthority = false)]
+    public void CmdChallengeStake(int stake, NetworkConnectionToClient sender = null)
+    {
+        NetworkGameManager ngm = NetworkGameManager.Instance;
+        if (ngm == null || sender == null || ngm.CreatorRef != sender) return;
+        if (ngm.currentGameId != PokerGameId || ngm.Prize != 0 || TournamentChips.Active || TableEnv.IsTable) return;
+        if (POKER.PokerFlow.Hand > 0) return;
+        if (stake < 2 || stake > POKER.LocalSettings.UsualBigBlind)
+        {
+            Debug.Log($"[Poker] stake {stake} from the creator is out of range - the usual blinds stay.");
+            return;
+        }
+        ngm.Prize = stake;
+        Debug.Log($"[Poker] stake {stake} from the creator's phone (the deployment named none).");
+    }
+
     [Server]
     private void AssignPlayerRole(NetworkConnectionToClient sender, NetworkPlayerData data, bool isCreator)
     {

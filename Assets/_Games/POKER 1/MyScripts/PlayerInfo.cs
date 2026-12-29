@@ -1431,6 +1431,7 @@ namespace POKER
             if (!PokerScoreCalculation.TryShowdown(out PlayerInfo best)) return false;
             if (showdownHand == PokerFlow.Hand) return true;
             showdownHand = PokerFlow.Hand;
+            ServerReturnUnmatched();
             if (best != null)
             {
                 if (PokerFlow.FirstResult())
@@ -1446,6 +1447,24 @@ namespace POKER
             if (TournamentChips.Active) TournamentChips.HandShared("poker hand");
             else CasinoRounds.CloseUnpaid("Poker", CasinoRounds.Current, why);
             return true;
+        }
+
+        /// <summary>
+        /// Two players at a showdown play for what both put in. Chips the other one could not match (an all-in for less) go
+        /// back to their owner, as the phones already show: without this the winner of a 500 all-in against 1000 was paid
+        /// 1500, and the loser lost 500 that were never called.
+        /// </summary>
+        [Server]
+        static void ServerReturnUnmatched()
+        {
+            PlayerInfo a = PlayerStateManager.Instance.PlayingList[0], b = PlayerStateManager.Instance.PlayingList[1];
+            BigInteger betA = LocalSettings.StringToBigInteger(a.syncedPokerHandBet), betB = LocalSettings.StringToBigInteger(b.syncedPokerHandBet);
+            if (betA == betB) return;
+            PlayerInfo over = betA > betB ? a : b;
+            BigInteger matched = BigInteger.Min(betA, betB), back = BigInteger.Max(betA, betB) - matched;
+            over.syncedPokerHandBet = LocalSettings.BigIntegerToString(matched);
+            Debug.Log($"[Poker] hand {PokerFlow.Hand}: {back} unmatched goes back to {PokerFlow.Who(over)}, each plays for {matched}");
+            MatchFlow.Log("Poker", $"{back} unmatched goes back to {PokerFlow.Who(over)} — each plays for {matched}");
         }
 
         [Command(requiresAuthority = false)]
