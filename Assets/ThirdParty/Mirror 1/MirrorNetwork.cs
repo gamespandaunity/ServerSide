@@ -492,8 +492,8 @@ public class MirrorNetwork : NetworkManager
                             ServerChangeScene("SnokkerMultiplayer");
                             break;
                         case 11:
-
-                            ServerChangeScene("Map2");
+                            // The track is the session's random map; the phones open it, the server stays in Map2.
+                            StartCoroutine(CarRace.GameManager.ReadMatchTrack(() => ServerChangeScene("Map2")));
                             break;
                         case 16:
                             Debug.Log("Horse");
@@ -624,8 +624,11 @@ public class MirrorNetwork : NetworkManager
     {
         if (_clientManagedScenes.Contains(newSceneName))
         {
+            // Car Racing: the phones open the match's own track (also a phone that comes back: networkSceneName)
+            string clientScene = newSceneName == "Map2" ? CarRace.GameManager.MatchTrack : newSceneName;
+
             // Guard: already loading this scene
-            if (NetworkServer.isLoadingScene && newSceneName == networkSceneName)
+            if (NetworkServer.isLoadingScene && clientScene == networkSceneName)
             {
                 Debug.Log($"[Mirror] ServerChangeScene: already loading {newSceneName}");
                 return;
@@ -633,7 +636,7 @@ public class MirrorNetwork : NetworkManager
 
             // Standard Mirror server-side setup
             NetworkServer.SetAllClientsNotReady();
-            networkSceneName = newSceneName;
+            networkSceneName = clientScene;
             OnServerChangeScene(newSceneName);
 
             // Server loads normally (scene IS in server Build Settings)
@@ -643,9 +646,9 @@ public class MirrorNetwork : NetworkManager
             // Tell clients: use customHandling=true → client checks Build Settings first,
             // falls back to Addressables if not found there
             if (NetworkServer.active)
-                NetworkServer.SendToAll(new SceneMessage { sceneName = newSceneName, customHandling = true });
+                NetworkServer.SendToAll(new SceneMessage { sceneName = clientScene, customHandling = true });
 
-            Debug.Log($"[Mirror] ServerChangeScene (Addressable) → {newSceneName}");
+            Debug.Log($"[Mirror] ServerChangeScene (Addressable) → {newSceneName}{(clientScene == newSceneName ? "" : ", on the phones " + clientScene)}");
         }
         else
         {

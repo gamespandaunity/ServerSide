@@ -101,7 +101,7 @@ namespace CarRace
 
     private Coroutine countdownCoroutine;
     private Coroutine initialTurnCoroutine;
-    private const int ServerRequiredLaps = 2;
+    private static int ServerRequiredLaps => GameManager.LapsOn(GameManager.MatchTrack);
     private const float ServerTriggerTolerance = 35f;
     private bool serverResultDeclared;
     private bool serverObservedTwoPlayers;
@@ -749,11 +749,81 @@ namespace CarRace
                 return;
             }
             Instance = this;
+            if (NetworkServer.active) PlaceOnTrack(GameManager.MatchTrack);
             ResultManager.GameSpawnedFinished = false;
             ResultManager.isGameFinished = false;
             // Subscribe to sync dictionary callbacks in Awake
             playersReady.OnChange += OnPlayersReadyChanged;
             playersData.OnChange += OnPlayersDataChanged;
+        }
+
+        // Where the app's tracks have the first grid place (position, heading), the step to the next grid places, and the two
+        // lap lines (middle position, heading, width). From the app's scenes, 29 Dec 2026: read them again if a track is moved.
+        sealed class TrackPlaces
+        {
+            public Vector3[] grid;
+            public float gridHeading;
+            public Vector3 middle, finish;
+            public float middleHeading, finishHeading, middleWidth, finishWidth;
+        }
+
+        static readonly TrackPlaces longCircuit = new TrackPlaces
+        {
+            grid = new[] { new Vector3(477.265f, 7.482f, 81.286f), new Vector3(477.672f, 7.482f, 85.064f), new Vector3(476.893f, 7.482f, 77.836f),
+                new Vector3(476.492f, 7.482f, 74.117f), new Vector3(476.083f, 7.482f, 70.329f) },
+            gridHeading = 276.157f,
+            middle = new Vector3(-668.326f, 15.103f, -138.587f), middleHeading = 322.233f, middleWidth = 44f,
+            finish = new Vector3(546.507f, 9.48f, 70.578f), finishHeading = 183.966f, finishWidth = 44f,
+        };
+
+        static readonly TrackPlaces festival = new TrackPlaces
+        {
+            grid = new[] { new Vector3(100.836f, 2.827f, 20.147f), new Vector3(100.503f, 2.827f, 22.978f), new Vector3(101.141f, 2.827f, 17.563f),
+                new Vector3(101.469f, 2.827f, 14.777f), new Vector3(101.803f, 2.827f, 11.939f) },
+            gridHeading = 263.282f,
+            middle = new Vector3(-98.481f, 4.827f, 21.001f), middleHeading = 297.918f, middleWidth = 47.806f,
+            finish = new Vector3(113.195f, 4.827f, 17.716f), finishHeading = 178.442f, finishWidth = 45.083f,
+        };
+
+        static readonly Dictionary<string, TrackPlaces> trackPlaces = new Dictionary<string, TrackPlaces>
+        {
+            { "SnowTrack", longCircuit },
+            { "SunsetTrack", longCircuit },
+            { "IslandTrack", new TrackPlaces
+                {
+                    grid = new[] { new Vector3(-152.829f, 1.005f, 175.387f), new Vector3(-153.07f, 1.017f, 178.227f), new Vector3(-152.609f, .995f, 172.794f),
+                        new Vector3(-152.372f, .984f, 169.999f), new Vector3(-152.131f, .973f, 167.152f) },
+                    gridHeading = 265.153f,
+                    middle = new Vector3(11.585f, 2.866f, -366.639f), middleHeading = 315.909f, middleWidth = 30f,
+                    finish = new Vector3(-82.726f, 2.993f, 178.152f), finishHeading = 175.04f, finishWidth = 30f,
+                } },
+            { "FestivalDay", festival },
+            { "FestivalNight", festival },
+        };
+
+        /// <summary>
+        /// The server has no other track's scene: it only places the cars on the grid and checks the two lap lines, so on
+        /// another track those are put where that track has them. This object also takes the scene id it has in the phones'
+        /// scene (the same saved number, with the hash of that scene's path), or they would not find it. Runs before
+        /// Mirror spawns the scene's objects.
+        /// </summary>
+        void PlaceOnTrack(string track)
+        {
+            if (!trackPlaces.TryGetValue(track, out TrackPlaces at)) return;   // Map2: the scene as it is
+            for (int i = 0; i < spawnLocations.Length; i++)
+                spawnLocations[i].SetPositionAndRotation(at.grid[i % at.grid.Length], Quaternion.Euler(0f, at.gridHeading, 0f));
+            PlaceLine(halfLapTrigger, at.middle, at.middleHeading, at.middleWidth);
+            PlaceLine(finishLapTrigger, at.finish, at.finishHeading, at.finishWidth);
+            uint path = (uint)("Assets/_Games/Car/_Scenes/_ProductionLevels/" + track + ".unity").ToLower().GetStableHashCode();
+            NetworkIdentity self = GetComponent<NetworkIdentity>();
+            self.sceneId = (self.sceneId & 0xFFFFFFFF) | ((ulong)path << 32);
+            Debug.Log($"[CarTrack] Race placed on {track}: scene id {self.sceneId:X}.");
+        }
+
+        static void PlaceLine(BoxCollider line, Vector3 position, float heading, float width)
+        {
+            line.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, heading, 0f));
+            line.transform.localScale = new Vector3(1f, 8f, width);
         }
 
         public override void OnStartClient()

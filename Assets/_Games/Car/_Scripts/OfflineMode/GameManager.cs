@@ -16,6 +16,61 @@ namespace CarRace
     public class GameManager : MonoBehaviour
     {
         public static GameManager _Instance;
+
+        /// <summary>The race's tracks by the number a session carries as "map" (owner, 29 Dec 2026: the map of a match
+        /// between players is random, nobody picks it). The same list and laps as in the app.</summary>
+        public static readonly string[] Tracks = { "Map2", "SnowTrack", "IslandTrack", "FestivalDay", "FestivalNight", "SunsetTrack" };
+
+        /// <summary>Laps of a race on this track: one of the long circuit, three of the short ones, two of Map2.</summary>
+        public static int LapsOn(string track) => track == "SnowTrack" || track == "SunsetTrack" ? 1
+            : track == "IslandTrack" || track == "FestivalDay" || track == "FestivalNight" ? 3 : 2;
+
+        /// <summary>The track of this match, as the phones open it. The server itself always runs the race in Map2, with the
+        /// start and the lap lines put where this track has them (MultiPlayerGameManager.PlaceOnTrack).</summary>
+        public static string MatchTrack { get; private set; } = "Map2";
+
+        static bool readingTrack;
+
+        /// <summary>
+        /// Finds the match's track and then calls <paramref name="then"/>: env Map from the backend, else the "map" of the
+        /// session itself. A session without a map (an older app, a tournament) is raced on Map2, as before.
+        /// </summary>
+        public static IEnumerator ReadMatchTrack(System.Action then)
+        {
+            if (readingTrack) yield break;
+            readingTrack = true;
+            string from = "env";
+            int map = MapFromEnvironment();
+            if (map < 0 && MatchServerApi.IsMatchServer && !TournamentSeats.Active && NetworkGameManager.Instance != null)
+            {
+                from = "session";
+                bool answered = false;
+                NetworkGameManager.Instance.StartCoroutine(MatchServerApi.Send("GET", ServerConnection.ChallengeStatus_Url() + MatchServerApi.TransactionId, null, r =>
+                {
+                    answered = true;
+                    if (r.Ok && int.TryParse(r.json?.SelectToken("$..map")?.ToString(), out int v)) map = v;
+                    else Debug.LogWarning($"[CarTrack] The session gave no map: {(r.error ?? "HTTP " + r.code)} {r.message}");
+                }));
+                // The players are waiting for the race: no longer than 4 seconds.
+                float end = Time.realtimeSinceStartup + 4f;
+                while (!answered && Time.realtimeSinceStartup < end) yield return null;
+            }
+            MatchTrack = map >= 0 && map < Tracks.Length ? Tracks[map] : Tracks[0];
+            Debug.Log($"[CarTrack] map {(map < 0 ? "not given" : map + " from " + from)}: {MatchTrack}, {LapsOn(MatchTrack)} laps.");
+            readingTrack = false;
+            then();
+        }
+
+        static int MapFromEnvironment()
+        {
+            foreach (string name in new[] { "Map", "map", "MAP" })
+            {
+                try { if (int.TryParse(System.Environment.GetEnvironmentVariable(name)?.Trim(), out int v)) return v; }
+                catch (System.Exception) { }
+            }
+            return -1;
+        }
+
         Unity.Cinemachine.CinemachineTrackedDolly cinemachineTrackedDolly;
 
         [Header("Cinematics Objects")]
