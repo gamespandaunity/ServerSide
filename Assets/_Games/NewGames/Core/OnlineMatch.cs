@@ -12,7 +12,7 @@ namespace GamesPanda.MiniGames
     /// </summary>
     public abstract class OnlineMatch
     {
-        public const int Dots = 0, Soccer = 1, Bubble = 2, Bomb = 3;
+        public const int Dots = 0, Soccer = 1, Bubble = 2, Bomb = 3, Clash = 4, Rummy = 5, Gem = 6, Tank = 7;
         /// <summary>Seconds from both phones being ready to the first move: the phones count 3-2-1 in it.</summary>
         public const float Lead = 2.6f;
         /// <summary>How much longer than the player's own clock the server waits for a move that is on its way.</summary>
@@ -26,11 +26,16 @@ namespace GamesPanda.MiniGames
         public bool over;
         public int winner = -1;                     // the seat, or -1 for a draw
         public string why = "";
-        public readonly int[] score = new int[2];
+        public readonly int[] score;
 
-        protected OnlineMatch(int kind, int seed) { this.kind = kind; this.seed = seed; }
+        public readonly int seats;
 
-        public static OnlineMatch Make(int kind, int seed, byte option0, byte option1)
+        protected OnlineMatch(int kind, int seed, int seats = 2) { this.kind = kind; this.seed = seed; this.seats = seats; score = new int[seats]; }
+
+        /// <summary>A card game: every seat hears only what it may know, and never the seed. See <see cref="OnlineCards"/>.</summary>
+        public static bool Secret(int kind) => kind == Clash || kind == Rummy;
+
+        public static OnlineMatch Make(int kind, int seed, byte option0, byte option1, int seats = 2)
         {
             switch (kind)
             {
@@ -38,6 +43,10 @@ namespace GamesPanda.MiniGames
                 case Soccer: return new OnlineSoccer(seed, option0, option1);
                 case Bubble: return new OnlineBubble(seed);
                 case Bomb: return new OnlineBomb(seed);
+                case Clash: return new OnlineClash(seed, seats);
+                case Rummy: return new OnlineRummy(seed, seats);
+                case Gem: return new OnlineGem(seed);
+                case Tank: return new OnlineTank(seed);
                 default: return null;
             }
         }
@@ -45,7 +54,7 @@ namespace GamesPanda.MiniGames
         /// <summary>What a player did. Anything not allowed now is dropped.</summary>
         public void Input(int seat, byte[] data)
         {
-            if (over || clock < 0 || seat < 0 || seat > 1 || data == null || data.Length == 0 || data.Length > 32) return;
+            if (over || clock < 0 || seat < 0 || seat >= seats || data == null || data.Length == 0 || data.Length > 32) return;
             Take(seat, data);
         }
 
@@ -57,13 +66,16 @@ namespace GamesPanda.MiniGames
         }
 
         /// <summary>The match server's own time runs out (a long Panda Soccer match): the score decides.</summary>
-        public void TimeUp() { if (!over) End(score[0].CompareTo(score[1]), "Time is up"); }
+        public virtual void TimeUp() { if (!over) End(score[0].CompareTo(score[1]), "Time is up"); }
 
         /// <summary>Seconds left of the turn, for a phone that comes back.</summary>
         public virtual float TurnLeft => 0;
 
         /// <summary>A phone has (re)joined: nothing it held down before counts any more.</summary>
         public virtual void Joined(int seat) { }
+
+        /// <summary>A player has gone for good; with more than two seats the others play on.</summary>
+        public virtual void Left(int seat) { }
 
         protected abstract void Take(int seat, byte[] data);
         protected abstract void Run(float dt);
@@ -319,6 +331,209 @@ namespace GamesPanda.MiniGames
                 foreach (var e in game.enemies) h = ((h * 31 + e.x) * 31 + e.y) * 31 + e.hp;
                 return h;
             }
+        }
+    }
+
+    /// <summary>In: [the two cells of a swap]. Log: [seat, cell, cell]. Both boards follow from the seed and the swaps.</summary>
+    public sealed class OnlineGem : OnlineMatch
+    {
+        public const float Seconds = 300;
+        readonly GemBoard[] boards;
+        readonly float[] free = new float[2];
+
+        public OnlineGem(int seed) : base(Gem, seed) { boards = new[] { new GemBoard(Boards(seed)), new GemBoard(Boards(seed)) }; }
+        public static ulong Boards(int seed) => Dice.Mix((ulong)(uint)seed, 903);
+
+        protected override void Take(int seat, byte[] data)
+        {
+            var b = boards[seat];
+            // Swaps that were made in time may come close together over a slow network, but never faster than a board can show them.
+            if (data.Length != 2 || clock > Seconds || clock < free[seat] - Grace || !b.Swap(data[0], data[1])) return;
+            free[seat] = Math.Max(free[seat], clock - Grace) + b.Seconds * .95f;
+            score[seat] = b.score;
+            Say(new[] { (byte)seat, data[0], data[1] });
+        }
+
+        protected override void Run(float dt)
+        {
+            bool done = boards[0].Done && boards[1].Done;
+            if (clock < Seconds + .5f && !done) return;
+            End(boards[0].CompareTo(boards[1]), done ? "All battlefields finished" : "Time is up");
+        }
+    }
+
+    /// <summary>In: [direction, 0 no fire, 1 one shot, 2 fire held]. Log: one entry for every tick, both players' inputs in it.</summary>
+    public sealed class OnlineTank : OnlineMatch
+    {
+        public readonly TankGame game;
+        readonly int[] want = new int[2];
+        readonly bool[] held = new bool[2], tap = new bool[2];
+        float spare;
+
+        public OnlineTank(int seed) : base(Tank, seed) { game = new TankGame(seed); }
+        public override void Joined(int seat) { want[seat] = 0; held[seat] = tap[seat] = false; }
+
+        protected override void Take(int seat, byte[] data)
+        {
+            if (data.Length != 2 || data[0] > 4) return;
+            want[seat] = data[0];
+            held[seat] = data[1] == 2;
+            tap[seat] |= data[1] == 1;
+        }
+
+        protected override void Run(float dt)
+        {
+            for (spare += dt; spare >= 1f / TankGame.TickRate && !over; spare -= 1f / TankGame.TickRate)
+            {
+                byte both = 0;
+                for (int s = 0; s < 2; s++) { both |= (byte)((want[s] | (held[s] || tap[s] ? 8 : 0)) << s * 4); tap[s] = false; }
+                Inputs(game, both);
+                game.Tick();
+                if (game.tick % 100 == 0) { int c = game.Check(); Say(new[] { both, (byte)c, (byte)(c >> 8), (byte)(c >> 16), (byte)(c >> 24) }); }
+                else Say(new[] { both });
+                score[0] = game.players[0].score;
+                score[1] = game.players[1].score;
+                if (game.over) End(game.Compare(), game.tick >= TankGame.MatchTicks ? "Time is up" : "All battlefields finished");
+            }
+        }
+
+        public static void Inputs(TankGame game, byte both)
+        {
+            for (int s = 0; s < 2; s++)
+            {
+                game.players[s].want = both >> s * 4 & 7;
+                game.players[s].fire = (both >> s * 4 & 8) != 0;
+            }
+        }
+
+        /// <summary>False: this phone's arena is no longer the server's.</summary>
+        public static bool Same(TankGame game, byte[] e) => e.Length < 5 || game.Check() == (e[1] | e[2] << 8 | e[3] << 16 | e[4] << 24);
+    }
+
+    /// <summary>
+    /// A card game online. The cards stay here: a seat is told what happened (events, public) together with the table as that
+    /// seat may see it afterwards. The latest of these is all a phone needs, also one that comes back. The log only counts them.
+    /// </summary>
+    public abstract class OnlineCards : OnlineMatch
+    {
+        static readonly byte[] Nothing = new byte[0];
+        /// <summary>To this seat alone.</summary>
+        public Action<int, byte[]> told;
+        byte[] last = Nothing;          // the events of the latest entry
+        float show;                     // the phones show what happened; the clocks wait for it
+
+        protected OnlineCards(int kind, int seed, int seats) : base(kind, seed, seats) { }
+
+        /// <summary>The latest entry as this seat hears it.</summary>
+        public byte[] Now(int seat) => Pack(w => { w.Write((byte)(last.Length / 4)); w.Write(last); w.Write(View(seat)); });
+
+        /// <summary>The rules count the cards.</summary>
+        public override void TimeUp() { if (!over) Pass(1e6f); }
+
+        protected abstract byte[] View(int seat);
+        protected abstract void Pass(float dt);
+        protected abstract byte[] Events();     // since the last call, four bytes each
+
+        protected override void Run(float dt)
+        {
+            if (show > 0) { show -= dt; return; }
+            Pass(dt);
+            Tell(false);
+        }
+
+        /// <summary>Also without events: the answer to a move that was not allowed.</summary>
+        protected void Tell(bool always)
+        {
+            last = Events();
+            if (last.Length == 0 && !always) return;
+            if (last.Length > 0) show = Math.Min(2.4f, .5f + .35f * (last.Length / 4));
+            log.Add(Nothing);
+            for (int s = 0; s < seats; s++) told?.Invoke(s, Now(s));
+        }
+    }
+
+    /// <summary>In: [move, card, colour], see <see cref="ClashMove"/>.</summary>
+    public sealed class OnlineClash : OnlineCards
+    {
+        readonly CardClashGame game;
+        public OnlineClash(int seed, int seats) : base(Clash, seed, seats) { game = new CardClashGame(seats, Dice.Mix((ulong)(uint)seed, 901)); }
+
+        protected override void Take(int seat, byte[] data)
+        {
+            if (data.Length == 3) new ClashMove(data[0], data[1], data[2]).Do(game, seat);
+            Tell(true);
+            Check();
+        }
+
+        public override void Left(int seat) { if (over) return; game.Leave(seat); Tell(false); Check(); }
+        protected override void Pass(float dt) { game.Advance(dt); Check(); }
+        protected override byte[] View(int seat) => game.View(seat).Pack();
+
+        protected override byte[] Events() => Pack(w =>
+        {
+            foreach (var e in game.events) { w.Write(e.what); w.Write(e.seat); w.Write(e.card); w.Write(e.extra); }
+            game.events.Clear();
+        });
+
+        void Check()
+        {
+            if (!game.over || over) return;
+            Tell(false);
+            for (int s = 0; s < seats; s++) score[s] = game.points[s];
+            over = true;
+            winner = game.Winner;
+            why = game.reason == CardClashGame.EmptyHand ? "Out of cards" : game.reason == CardClashGame.LastSeat ? "The others left the match"
+                : game.reason == CardClashGame.NoContest ? "The match was stopped" : "The lowest cards win";
+        }
+
+        public static (List<ClashEvent> events, ClashView view) Read(byte[] entry)
+        {
+            var r = new BinaryReader(new MemoryStream(entry));
+            var events = new List<ClashEvent>();
+            for (int n = r.ReadByte(); n > 0; n--) events.Add(new ClashEvent(r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte()));
+            return (events, ClashView.Unpack(r));
+        }
+    }
+
+    /// <summary>In: a <see cref="RummyMove"/>.</summary>
+    public sealed class OnlineRummy : OnlineCards
+    {
+        readonly RummyGame game;
+        public OnlineRummy(int seed, int seats) : base(Rummy, seed, seats) { game = new RummyGame(seats, Dice.Mix((ulong)(uint)seed, 902)); }
+
+        protected override void Take(int seat, byte[] data)
+        {
+            RummyMove.Unpack(data).Do(game, seat);
+            Tell(true);
+            Check();
+        }
+
+        public override void Left(int seat) { if (over) return; game.Drop(seat); Tell(false); Check(); }
+        protected override void Pass(float dt) { game.Advance(dt); Check(); }
+        protected override byte[] View(int seat) => game.View(seat).Pack();
+
+        protected override byte[] Events() => Pack(w =>
+        {
+            foreach (var e in game.events) { w.Write(e.what); w.Write(e.seat); w.Write(e.card); w.Write(e.extra); }
+            game.events.Clear();
+        });
+
+        void Check()
+        {
+            if (!game.over || over) return;
+            Tell(false);
+            for (int s = 0; s < seats; s++) score[s] = game.worth[s].penalty;
+            over = true;
+            winner = game.winner;
+            why = game.reason == RummyGame.Declared ? "A complete hand" : game.reason == RummyGame.LastSeat ? "The others are out" : game.reason == RummyGame.TimeLimit ? winner < 0 ? "Time is up: a draw" : "Time is up: the best cards win" : "The match was stopped";
+        }
+
+        public static (List<RummyEvent> events, RummyView view) Read(byte[] entry)
+        {
+            var r = new BinaryReader(new MemoryStream(entry));
+            var events = new List<RummyEvent>();
+            for (int n = r.ReadByte(); n > 0; n--) events.Add(new RummyEvent(r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte()));
+            return (events, RummyView.Unpack(r));
         }
     }
 }

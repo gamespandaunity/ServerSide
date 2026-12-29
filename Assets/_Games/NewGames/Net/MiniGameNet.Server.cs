@@ -15,22 +15,39 @@ namespace GamesPanda.MiniGames
         const float LongestLoading = 120f;
 
         OnlineMatch match;
-        readonly bool[] here = new bool[2];
+        // More than 2 seats (MatchSeats): the match starts with whoever is there after this, and a seat that dropped is kept so long.
+        const float LongestJoining = 45f, SeatKept = 30f;
+        bool[] here = new bool[2];
         readonly byte[] options = new byte[2];
-        readonly NetworkConnectionToClient[] phones = new NetworkConnectionToClient[2];
+        NetworkConnectionToClient[] phones = new NetworkConnectionToClient[2];
+        int[] drops;
+        float[] awaySince;      // -1: the seat is here
+        int Seats => phones.Length;
+        bool Many => table != null;
         float firstAt = -1f;
         bool reported, stopped;
         int kind;
-        string KindName => kind == OnlineMatch.Dots ? "Dots" : kind == OnlineMatch.Soccer ? "Soccer" : kind == OnlineMatch.Bubble ? "Bubble" : "Bomb";
+        static readonly string[] Names = { "Dots", "Soccer", "Bubble", "Bomb", "Clash", "Rummy", "Gem", "Tank" };      // OnlineMatch's kinds
+        string KindName => Names[kind];
 
         public void ServerSetUp(int kind)
         {
             this.kind = kind;
-            MatchFlow.Begin(KindName, "game scene open, waiting for both phones");
+            if (MatchSeats.Active && OnlineMatch.Secret(kind))
+            {
+                var t = MatchSeats.Current;
+                here = new bool[t.Count]; phones = new NetworkConnectionToClient[t.Count]; drops = new int[t.Count]; awaySince = new float[t.Count];
+                table = new TableSeat[t.Count];
+                for (int s = 0; s < t.Count; s++) { awaySince[s] = -1; table[s] = new TableSeat { id = t.IdOf(s), name = t.NameOf(s), here = t.IsConnected(s) }; }
+                MatchFlow.Log(KindName, $"{t.Count}-player table");
+            }
+            MultiSeatTable.Register(this);
+            MatchFlow.Begin(KindName, "game scene open, waiting for the phones");
         }
 
         static string PlayerOf(int seat)
         {
+            if (MatchSeats.Active) return MatchSeats.Current.IdOf(seat);
             var ngm = NetworkGameManager.Instance;
             var data = ngm == null ? null : seat == 0 ? ngm.creatorData : ngm.joinerData;
             return data != null ? data.playerId : null;
@@ -41,6 +58,7 @@ namespace GamesPanda.MiniGames
         {
             var ngm = NetworkGameManager.Instance;
             if (conn == null || ngm == null) return -1;
+            if (MatchSeats.Active) return MatchSeats.Current.SeatOfConnection(conn.connectionId);
             if (ngm.CreatorRef != null && ngm.CreatorRef.connectionId == conn.connectionId) return 0;
             if (ngm.JoinerRef != null && ngm.JoinerRef.connectionId == conn.connectionId) return 1;
             return -1;
@@ -58,10 +76,69 @@ namespace GamesPanda.MiniGames
             if (firstAt < 0) firstAt = Time.realtimeSinceStartup;
             if (!here[seat]) MatchFlow.Log(KindName, $"seat {seat} ({MatchFlow.Who(PlayerOf(seat))}) is ready");
             here[seat] = true;
-            if (match == null) { options[seat] = option; yield break; }
+            if (Many) ShowTable();
+            if (match == null) { if (seat < 2) options[seat] = option; yield break; }
             match.Joined(seat);
             SendMatch(seat);
             if (match.over) TargetOver(conn, match.winner, match.score[0], match.score[1], match.why);
+        }
+
+        // ── more than 2 seats: a player who is away is played for by the clock, one who is gone is out, the others play on ──
+        void ShowTable()
+        {
+            for (int s = 0; s < Seats; s++) { string name = MatchSeats.Current.NameOf(s); if (!string.IsNullOrEmpty(name)) table[s].name = name; }
+            RpcTable(PackTable(table));
+        }
+
+        partial void ServerSeatHere(int seat)
+        {
+            if (!Many || seat < 0 || seat >= Seats) return;
+            table[seat].here = true;
+            if (awaySince[seat] >= 0) MatchFlow.Log(KindName, $"{MatchFlow.Who(PlayerOf(seat))} is back");
+            awaySince[seat] = -1;
+            ShowTable();
+        }
+
+        partial void ServerSeatAway(int seat)
+        {
+            if (!Many || stopped || seat < 0 || seat >= Seats || table[seat].state != TableSeat.Playing || awaySince[seat] >= 0) return;
+            table[seat].here = false;
+            awaySince[seat] = Time.realtimeSinceStartup;
+            if (match != null && ++drops[seat] >= LudoNetworkManager.SeatDisconnectLimit) { ServerSeatOut(seat, TableSeat.Kicked, $"disconnection {drops[seat]}: too many"); return; }
+            MatchFlow.Log(KindName, $"{MatchFlow.Who(PlayerOf(seat))} dropped, the seat is kept for {SeatKept:0} s");
+            ShowTable();
+        }
+
+        partial void ServerSeatOut(int seat, byte state, string why)
+        {
+            if (!Many || stopped || seat < 0 || seat >= Seats || table[seat].state != TableSeat.Playing) return;
+            table[seat].state = state;
+            table[seat].here = false;
+            awaySince[seat] = -1;
+            MatchFlow.Log(KindName, $"{MatchFlow.Who(PlayerOf(seat))} is out: {why}");
+            ShowTable();
+            if (match != null && !match.over) match.Left(seat);
+        }
+
+        void RunMany()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (match == null)
+            {
+                int ready = 0, playing = 0;
+                for (int s = 0; s < Seats; s++) { if (table[s].state != TableSeat.Playing) continue; playing++; if (here[s]) ready++; }
+                bool all = ready == playing && playing >= 2, late = firstAt > 0 && now - firstAt > LongestJoining && ready >= 2;
+                if (!all && !late) return;
+                Begin();
+                for (int s = 0; s < Seats && !match.over; s++)
+                    if (table[s].state != TableSeat.Playing) match.Left(s);         // left before the start
+                    else if (!here[s]) ServerSeatOut(s, TableSeat.Abandoned, "never came");
+                return;
+            }
+            for (int s = 0; s < Seats; s++) if (awaySince[s] >= 0 && now - awaySince[s] > SeatKept) ServerSeatOut(s, TableSeat.Abandoned, $"did not come back within {SeatKept:0} s");
+            match.Advance(Mathf.Min(Time.unscaledDeltaTime, .25f));
+            if (MatchLifetime.SecondsLeft <= 0) match.TimeUp();
+            if (match.over) Over();
         }
 
         void SendMatch(int seat)
@@ -95,6 +172,7 @@ namespace GamesPanda.MiniGames
                 MatchFlow.Log(KindName, "the match has a result (a player left or stayed away) - the game stops");
                 return;
             }
+            if (Many) { RunMany(); return; }
             if (match == null)
             {
                 bool late = firstAt > 0 && Time.realtimeSinceStartup - firstAt > LongestLoading;
@@ -115,10 +193,12 @@ namespace GamesPanda.MiniGames
         void Begin()
         {
             int seed = new System.Random().Next(1, int.MaxValue);
-            match = OnlineMatch.Make(kind, seed, options[0], options[1]);
+            match = OnlineMatch.Make(kind, seed, options[0], options[1], Seats);
             match.said = e => RpcSaid(match.log.Count - 1, match.clock, e);
+            // A card game: every phone hears only what its own seat may know.
+            if (match is OnlineCards cards) cards.told = (seat, e) => { if (phones[seat] != null && phones[seat].isReady) TargetSaid(phones[seat], match.log.Count - 1, match.clock, e); };
             MatchFlow.Log(KindName, $"match starts, seed {seed}");
-            for (int s = 0; s < 2; s++) SendMatch(s);
+            for (int s = 0; s < Seats; s++) SendMatch(s);
         }
 
         void Over()
@@ -127,7 +207,7 @@ namespace GamesPanda.MiniGames
             reported = stopped = true;
             // A tournament match needs one winner: a level one goes to the creator (seat 0), as in the other games.
             if (match.winner < 0 && TournamentSeats.Active) match.winner = 0;
-            string scores = $"{match.score[0]} : {match.score[1]}", winner = match.winner < 0 ? "draw" : PlayerOf(match.winner);
+            string scores = string.Join(" : ", match.score), winner = match.winner < 0 ? "draw" : PlayerOf(match.winner);
             RpcOver(match.winner, match.score[0], match.score[1], match.why);
             MatchFlow.SendResult(winner, match.why, scores);
             Debug.Log($"[{KindName}][Result] {winner} ({match.why}, {scores})");

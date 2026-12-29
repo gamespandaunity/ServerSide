@@ -584,9 +584,11 @@ public class NetworkGameManager : NetworkBehaviour
             || IsNewGameScene(scene);
     }
 
-    /// <summary>Dots and Boxes, Panda Soccer, Bubble Shooter Battle 3D, Bomb Battle 3D (ids 67-70, MiniGameNet).</summary>
+    /// <summary>Dots and Boxes, Panda Soccer, Bubble Shooter Battle 3D, Bomb Battle 3D (ids 67-70), Panda Card Clash 3D, Indian Rummy,
+    /// Gem Battle 3D, Tank Battle 3D (MiniGameNet).</summary>
     public static bool IsNewGameScene(string scene) =>
-        scene == "DotsBoxes" || scene == "PandaSoccer" || scene == "BubbleBattle" || scene == "BombBattle";
+        scene == "DotsBoxes" || scene == "PandaSoccer" || scene == "BubbleBattle" || scene == "BombBattle" ||
+        scene == "CardClash" || scene == "IndianRummy" || scene == "GemBattle" || scene == "TankBattle";
 
     /// <summary>Casino tables settle per hand, not per match: no match-level result from the shared code.</summary>
     public static bool IsCasinoScene(string scene) => scene == "GameplayTeenPatti" || scene == "PokerGameplay";

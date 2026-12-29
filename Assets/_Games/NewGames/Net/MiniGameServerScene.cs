@@ -6,7 +6,7 @@ namespace GamesPanda.MiniGames
     /// <summary>All there is in a new game's scene on the match server: spawns the game's network object.</summary>
     public class MiniGameServerScene : MonoBehaviour
     {
-        public int kind;            // OnlineMatch.Dots, Soccer, Bubble, Bomb
+        public int kind;            // one of OnlineMatch's
         public MiniGameNet prefab;
 
         System.Collections.IEnumerator Start()

@@ -6,7 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// Tools ▸ New Games ▸ Build server scenes: DotsBoxes, PandaSoccer, BubbleBattle and BombBattle as the match server needs
+/// Tools ▸ New Games ▸ Build server scenes: the eight games of MiniGameNet as the match server needs
 /// them, one object that spawns MiniGameNet. The names are those of the app's scenes; the pictures stay in the app.
 /// </summary>
 public static class NewGamesServerScenes
@@ -17,7 +17,7 @@ public static class NewGamesServerScenes
         const string home = "Assets/_Games/NewGames/";
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(home + "Net/MiniGameNet.prefab").GetComponent<MiniGameNet>();
         var list = EditorBuildSettings.scenes.ToList();
-        string[] names = { "DotsBoxes", "PandaSoccer", "BubbleBattle", "BombBattle" };      // OnlineMatch's kinds, in order
+        string[] names = { "DotsBoxes", "PandaSoccer", "BubbleBattle", "BombBattle", "CardClash", "IndianRummy", "GemBattle", "TankBattle" };      // OnlineMatch's kinds, in order
         for (int kind = 0; kind < names.Length; kind++)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

@@ -525,6 +525,19 @@ public class MirrorNetwork : NetworkManager
                         case 70:
                             ServerChangeScene("BombBattle");
                             break;
+                        // The four of 30 Dec: temporary ids until the backend gives theirs (NewGames.cs in the app)
+                        case 901:
+                            ServerChangeScene("CardClash");
+                            break;
+                        case 902:
+                            ServerChangeScene("IndianRummy");
+                            break;
+                        case 903:
+                            ServerChangeScene("GemBattle");
+                            break;
+                        case 904:
+                            ServerChangeScene("TankBattle");
+                            break;
                         default:
                             Debug.LogError("Unknown game ID, cannot change scene");
                             break;
@@ -601,7 +614,7 @@ public class MirrorNetwork : NetworkManager
         "AightBallPool", "LudoGameScene", "GameplayTeenPatti", "CarromOnline",
         "Roulette_Ready", "SnakeMultiplayer", "12OnlineGameScene", "PokerGameplay",
         "SnokkerMultiplayer", "Map2", "HorseRacingMultiPlayer", "HighwayNight" ,"MainMenu", "Ground",
-        "DotsBoxes", "PandaSoccer", "BubbleBattle", "BombBattle"
+        "DotsBoxes", "PandaSoccer", "BubbleBattle", "BombBattle", "CardClash", "IndianRummy", "GemBattle", "TankBattle"
     };
 
     public override void ServerChangeScene(string newSceneName)
