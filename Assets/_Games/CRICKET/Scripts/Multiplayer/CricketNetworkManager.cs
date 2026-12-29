@@ -365,12 +365,12 @@ public class CricketNetworkManager : NetworkBehaviour
             }
         }
         bool _inningsChangedThisPush = innings != syncedCurrentInnings;
-        // A tournament's overs, learnt from the first innings when the server has no env Overs: t1 is the side that batted
+        // The match's overs, learnt from the first innings when the server was not told them: t1 is the side that batted
         // first once innings 2 starts (t0 is the batting side by contract). See ServerBallLimit.
-        if (_inningsChangedThisPush && innings == 1 && t1Wickets < 10 && t1Balls > 0 && TournamentSeats.Active)
+        if (_inningsChangedThisPush && innings == 1 && t1Wickets < 10 && t1Balls > 0)
         {
             _firstInningsBalls = t1Balls;
-            MatchFlow.Log("Cricket", $"tournament match: first innings took {t1Balls} balls, the chase ends there too");
+            MatchFlow.Log("Cricket", $"first innings took {t1Balls} balls (overs set: {_matchBallLimit} balls)");
         }
         if (_inningsChangedThisPush)
             MatchFlow.Log("Cricket", innings <= 0
@@ -1925,9 +1925,12 @@ public class CricketNetworkManager : NetworkBehaviour
     // A Cricket match that ended on the field was never reported to the API (only a disconnect was), so the
     // session stayed active and both stakes stayed held. The server reports the endings it can see in
     // CmdCorrectBallState: target chased, chasing side all out, and the overs used up. Once per match.
-    private int _matchBallLimit = -1;
+    // Static: CmdSetOver runs on the MainMenu's manager and Ground makes a new one, so an instance field was lost there
+    // (test 25 Dec, TRN100328642): "overs complete" never fired in a challenge and whoever left last was paid.
+    private static int _matchBallLimit = -1;
     private bool _resultReported;
-    private int _firstInningsBalls = -1;   // a tournament's first innings length (balls), when it was not all out
+    private int _firstInningsBalls = -1;   // the first innings' length (balls), when it was not all out
+    private string _firstBatterId;         // the player who batted in innings 1
     private string _chaserId;              // the player batting in innings 2 (the last CmdCorrectBallState sender then)
     private string _batterId;              // the player batting now (the last CmdCorrectBallState sender)
 
@@ -1976,18 +1979,17 @@ public class CricketNetworkManager : NetworkBehaviour
         int tournamentOvers = TournamentSeats.Setting("Overs", "overs", 0);
         if (tournamentOvers > 0) return Mathf.Clamp(tournamentOvers, 1, 20) * 6;
         if (TournamentSeats.Active && _firstInningsBalls > 0) return _firstInningsBalls;
-        return _matchBallLimit;
+        return _matchBallLimit > 0 ? _matchBallLimit : _firstInningsBalls;
     }
 
     /// <summary>
     /// The chase is over (balls used up or 10 wickets) but no result went out yet: report it from the server's own
     /// scores. Called when a player claims a disconnect win or the away clock settles, so a phone that leaves after
-    /// the last ball never decides a finished tournament match. Tournament only. Returns the decided winner or null.
+    /// the last ball never decides a finished match. Returns the decided winner, "draw", or null (not over yet; a tournament's tie, which has its own rule).
     /// </summary>
     [Server]
     string ServerSettleFinishedChase(string why)
     {
-        if (!TournamentSeats.Active) return null;
         if (!_resultReported && syncedCurrentInnings == 1 && !string.IsNullOrEmpty(_chaserId))
         {
             int limit = ServerBallLimit();
@@ -1999,7 +2001,8 @@ public class CricketNetworkManager : NetworkBehaviour
                 ServerReportCricketResult(winner, $"{why}: chase over at {syncedTeam1Scores}/{syncedTeam1Wickets} vs {runs}/{wkts} ({balls} balls)");
             }
         }
-        return _resultReported && !string.IsNullOrEmpty(_announcedWinner) && _announcedWinner != "draw" ? _announcedWinner : null;
+        if (!_resultReported || string.IsNullOrEmpty(_announcedWinner)) return null;
+        return _announcedWinner == "draw" && TournamentSeats.Active ? null : _announcedWinner;
     }
 
     [Server]
@@ -2018,6 +2021,7 @@ public class CricketNetworkManager : NetworkBehaviour
     [Command(requiresAuthority = false)]
     public void CmdSetOver(string senderId, int selectedTeamIndex)
     {
+        _matchBallLimit = -1;   // static: never an earlier match's
         if (CONTROLLER.Overs != null && selectedTeamIndex >= 0 && selectedTeamIndex < CONTROLLER.Overs.Length && CONTROLLER.Overs[selectedTeamIndex] > 0)
             _matchBallLimit = CONTROLLER.Overs[selectedTeamIndex] * 6;
         // A tournament plays the overs its admin set (env Overs / GameSettingsJson overs, 1-20), whatever a phone picked; the
@@ -3526,6 +3530,7 @@ public class CricketNetworkManager : NetworkBehaviour
         ConstantsData_M.MpLog($"[CricketNetworkManager][CmdCorrectBallState] senderId={senderId} " +
                   $"scores={scores} wickets={wickets} ballCount={ballCount} ballNum={ballNumber}");
         if (!string.IsNullOrEmpty(senderId)) _batterId = senderId;
+        if (syncedCurrentInnings == 0 && !string.IsNullOrEmpty(senderId)) _firstBatterId = senderId;
         if (MatchFlow.Enabled)
         {
             MatchFlow.Log("Cricket", $"score {scores}/{wickets} after {FlowOvers(matchBalls)} ov");
@@ -3547,7 +3552,9 @@ public class CricketNetworkManager : NetworkBehaviour
                 MatchFlow.SendResult(FlowOpponentId(senderId), "chasing side all out", $"{syncedTeam1Scores}/{syncedTeam1Wickets} vs {scores}/{wickets} ({FlowOvers(matchBalls)} ov)");
             }
         }
-        if (syncedCurrentInnings == 1)
+        // Not the first innings' last ball arriving after the other phone already started innings 2: it would read as a
+        // chase that used all its overs, level on runs.
+        if (syncedCurrentInnings == 1 && (string.IsNullOrEmpty(_firstBatterId) || !PlayerId.Same(senderId, _firstBatterId)))
         {
             _chaserId = senderId;
             int ballLimit = ServerBallLimit();

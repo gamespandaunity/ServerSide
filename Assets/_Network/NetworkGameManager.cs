@@ -176,6 +176,7 @@ public class NetworkGameManager : NetworkBehaviour
         if (scene == "HorseRacingMultiPlayer") return !ResultManager.isGameFinished;
         if (CarromNetworkManager.instance && !ResultManager.isGameFinished) return true;
         if (scene == "Ground") return !ResultManager.isGameFinished;
+        if (IsNewGameScene(scene)) return !ResultManager.isGameFinished;
 
         return false;
     }
@@ -436,10 +437,11 @@ public class NetworkGameManager : NetworkBehaviour
 
     /// <summary>Server: show a returning player the result the API already holds, without reporting anything.</summary>
     [Server]
-    public void ServerShowRecordedResult(NetworkConnectionToClient conn, string winnerId)
+    public void ServerShowRecordedResult(NetworkConnectionToClient conn, string winnerId, int cause = DISCONNECT_WIN_GENERIC)
     {
         if (conn == null || string.IsNullOrEmpty(winnerId)) return;
-        ServerSendDisconnectWinCause(conn);
+        if (cause != DISCONNECT_WIN_GENERIC) TargetSetDisconnectWinCause(conn, cause);
+        else ServerSendDisconnectWinCause(conn);
         TargetDeclareDisconnectWinner(conn, winnerId);
     }
 
@@ -578,8 +580,13 @@ public class NetworkGameManager : NetworkBehaviour
             || scene == "Ground"              // Cricket match
             || scene == "Map2"                // Car race
             || scene == "HorseRacingMultiPlayer"
-            || scene == "HighwayNight";
+            || scene == "HighwayNight"
+            || IsNewGameScene(scene);
     }
+
+    /// <summary>Dots and Boxes, Panda Soccer, Bubble Shooter Battle 3D, Bomb Battle 3D (ids 67-70, MiniGameNet).</summary>
+    public static bool IsNewGameScene(string scene) =>
+        scene == "DotsBoxes" || scene == "PandaSoccer" || scene == "BubbleBattle" || scene == "BombBattle";
 
     /// <summary>Casino tables settle per hand, not per match: no match-level result from the shared code.</summary>
     public static bool IsCasinoScene(string scene) => scene == "GameplayTeenPatti" || scene == "PokerGameplay";
@@ -1364,7 +1371,7 @@ public class NetworkGameManager : NetworkBehaviour
     const float AI_WALKOVER_DELAY_SECONDS = 8f;
 
     /// <summary>A game whose result its server can already see (Cricket's finished chase) names the real winner here before
-    /// a disconnect decides the match: given the would-be disconnect winner, returns the decided winner or null.</summary>
+    /// a disconnect decides the match: given the would-be disconnect winner, returns the decided winner, "draw" (nobody wins), or null.</summary>
     public static System.Func<string, string> DisconnectWinnerOverride;
 
     [Server]
@@ -1373,6 +1380,13 @@ public class NetworkGameManager : NetworkBehaviour
         if (!_disconnectWinnerDeclared && DisconnectWinnerOverride != null)
         {
             string decided = DisconnectWinnerOverride(winnerId);
+            if (decided == "draw")
+            {
+                // Level at the end: whoever left last must not be paid. Sends the draw again if the backend refused it.
+                Debug.Log($"[NetworkGameManager] The match already ended level; {winnerId} does not win by disconnect.");
+                ApiAndRoomManager._instance.DrawChallenge(transactionId);
+                return;
+            }
             if (!string.IsNullOrEmpty(decided) && !PlayerId.Same(decided, winnerId))
             {
                 Debug.Log($"[NetworkGameManager] The match was already decided for {decided}; not {winnerId} by disconnect.");

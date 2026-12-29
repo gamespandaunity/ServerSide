@@ -1401,6 +1401,7 @@ namespace POKER
             {
                 if (NetworkServer.active)
                 {
+                    if (winner && PokerAwayWatch.Refuses(this)) return;
                     if (winner && PokerFlow.FirstResult())
                         MatchFlow.SendResult(ownerPlayerId, PokerFlow.Winner(this), PokerFlow.Chips());
                     RPCWinner(winner);
@@ -1418,6 +1419,7 @@ namespace POKER
         [Command(requiresAuthority = false)]
         public void CmdIAmWinner(bool winner)
         {
+            if (winner && PokerAwayWatch.Refuses(this)) return;   // the match is already decided for the other player
             // Server-side validation: each client independently determines the winner,
             // but if hand ranks aren't fully synced, each client may claim itself as winner.
             // The server has both players' ranks (stored in CmdUpdateHandRankLabel) and

@@ -512,6 +512,19 @@ public class MirrorNetwork : NetworkManager
 
                             ServerChangeScene("SnokkerMultiplayer");
                             break;
+                        // The four new games of 25 Dec (MiniGameNet)
+                        case 67:
+                            ServerChangeScene("DotsBoxes");
+                            break;
+                        case 68:
+                            ServerChangeScene("PandaSoccer");
+                            break;
+                        case 69:
+                            ServerChangeScene("BubbleBattle");
+                            break;
+                        case 70:
+                            ServerChangeScene("BombBattle");
+                            break;
                         default:
                             Debug.LogError("Unknown game ID, cannot change scene");
                             break;
@@ -587,7 +600,8 @@ public class MirrorNetwork : NetworkManager
     {
         "AightBallPool", "LudoGameScene", "GameplayTeenPatti", "CarromOnline",
         "Roulette_Ready", "SnakeMultiplayer", "12OnlineGameScene", "PokerGameplay",
-        "SnokkerMultiplayer", "Map2", "HorseRacingMultiPlayer", "HighwayNight" ,"MainMenu", "Ground"
+        "SnokkerMultiplayer", "Map2", "HorseRacingMultiPlayer", "HighwayNight" ,"MainMenu", "Ground",
+        "DotsBoxes", "PandaSoccer", "BubbleBattle", "BombBattle"
     };
 
     public override void ServerChangeScene(string newSceneName)
