@@ -525,17 +525,20 @@ public class MirrorNetwork : NetworkManager
                         case 70:
                             ServerChangeScene("BombBattle");
                             break;
-                        // The four of 30 Dec: temporary ids until the backend gives theirs (NewGames.cs in the app)
-                        case 901:
+                        // The four of 30 Dec. A table of 4 or 6 has its own id and plays the same board (MultiSeatGames in the app)
+                        case 76:
+                        case 77:
                             ServerChangeScene("CardClash");
                             break;
-                        case 902:
+                        case 72:
+                        case 73:
+                        case 74:
                             ServerChangeScene("IndianRummy");
                             break;
-                        case 903:
+                        case 75:
                             ServerChangeScene("GemBattle");
                             break;
-                        case 904:
+                        case 71:
                             ServerChangeScene("TankBattle");
                             break;
                         default:
